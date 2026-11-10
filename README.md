@@ -63,6 +63,18 @@ deleted in Linkding, so those entries stay in the snapshot and in the built
 site. Run `backup --full` (or `sync --full`) to fetch the complete collection
 and prune them.
 
+To only back up bookmarks marked as **shared** in linkding (e.g. to publish a public link blog):
+```bash
+./linkding-ssg backup --shared-only
+```
+
+The snapshot records whether it was created in shared-only mode. If you switch
+modes, the next backup automatically runs a full sync instead of an incremental
+one, so private bookmarks aren't kept and shared-only gaps aren't left behind.
+Note that, like other edits, un-sharing a bookmark that's already in the
+snapshot is only picked up by a `--full` backup. `build --shared-only` renders
+only shared bookmarks from any snapshot, and `sync --shared-only` applies both.
+
 ### 2. Build the Static Site
 
 Generate HTML into `dist/` directly from the local JSON file (no network calls):
@@ -202,6 +214,7 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--token` | `LINKDING_TOKEN` | *None (required)* | REST API token |
 | `--page-size` | `LINKDING_PAGE_SIZE` | `100` | API items fetched per request |
 | `--full` | `LINKDING_FULL_BACKUP` | `false` | Force full backup instead of incremental |
+| `--shared-only` | `LINKDING_SHARED_ONLY` | `false` | Only use bookmarks marked `shared` in Linkding: `backup` fetches only shared ones, `build` renders only shared ones |
 | `--output` / `--input` / `--snapshot` | `LINKDING_SNAPSHOT_PATH` | `data/bookmarks.json` | Path to JSON snapshot |
 | `--output-dir` / `--site-dir` | `LINKDING_OUTPUT_DIR` | `dist` | Generated HTML output directory |
 | `--base-url` | `LINKDING_BASE_URL` | `""` | Site URL prefix (e.g. `/` or `/bookmarks/`) |
@@ -217,7 +230,6 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--index` | `LINKDING_AUTO_INDEX` | `false` | Run Pagefind indexer after build |
 | `--history-days` | `LINKDING_HISTORY_DAYS` | `30` | Days of bookmarks an incremental build re-renders, from the last full build; `0` renders everything every time |
 | `--full-build` | — | `false` | Render every page and move the history boundary forward |
-| `--shared-only` | `LINKDING_SHARED_ONLY` | `false` | Only render bookmarks marked as `shared` in Linkding |
 | `--addr` | `LINKDING_SERVE_ADDR` | `:8080` | Address for `serve` preview |
 
 ---
