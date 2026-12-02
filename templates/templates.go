@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lmorchard/linkding-ssg/pkg/linkding"
+	design "github.com/lmorchard/outpost-design"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/renderer/html"
@@ -72,6 +73,12 @@ func funcMap(baseURL string, siteTitle string) template.FuncMap {
 		return cleanBase + "/" + target
 	}
 	return template.FuncMap{
+		"designCSS": func() template.CSS {
+			return design.CSS()
+		},
+		"designMazeJS": func() template.JS {
+			return design.MazeJS()
+		},
 		"relURL": relURL,
 		"siteTitle": func() string {
 			return siteTitle

@@ -1,103 +1,81 @@
+/* links.lmorchard.com — Outpost Design override & site-specific components */
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --bg-color: #fdfdfd;
-  --text-color: #1a1a1a;
-  --text-muted: #666666;
-  --border-color: #e5e5e5;
-  --card-bg: #ffffff;
-  --link-color: #0366d6;
-  --link-hover: #024ea2;
-  --tag-bg: #eef2f8;
-  --tag-text: #2c5282;
-  --code-bg: #f4f4f5;
-}
+  /* links.lmorchard.com identifier: cyan */
+  --theme-accent: var(--hue-cyan);
+  --theme-accent-hover: #ff79c6;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-color: #0f141c;
-    --text-color: #f0f6fc;
-    --text-muted: #a5b4c4;
-    --border-color: #30363d;
-    --card-bg: #161b22;
-    --link-color: #58a6ff;
-    --link-hover: #79c0ff;
-    --tag-bg: #1f2e42;
-    --tag-text: #93c5fd;
-    --code-bg: #1c2128;
-  }
-}
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  font-family: var(--font-sans);
-  background-color: var(--bg-color);
-  color: var(--text-color);
-  line-height: 1.5;
-  margin: 0;
-  padding: 0;
-}
-
-.container {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 1.5rem 1rem;
+  /* Legacy variable mappings for complete template compatibility */
+  --font-sans: var(--font-serif);
+  --bg-color: var(--theme-bg);
+  --text-color: var(--theme-text);
+  --text-muted: var(--theme-text-muted);
+  --border-color: var(--theme-border);
+  --card-bg: var(--theme-card-bg);
+  --link-color: var(--theme-accent);
+  --link-hover: var(--theme-accent-hover);
+  --tag-bg: var(--theme-tag-bg);
+  --tag-text: var(--theme-tag-text);
+  --code-bg: var(--theme-surface-well);
 }
 
 header.site-header {
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--theme-border);
   padding-bottom: 1.25rem;
-  margin-bottom: 2rem;
+  margin-bottom: 2.25rem;
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
   gap: 1rem;
 }
 
 .site-title {
-  font-size: 1.35rem;
+  font-family: var(--font-serif);
+  font-size: 1.6rem;
   font-weight: 700;
-  color: var(--text-color);
+  letter-spacing: -0.02em;
+  color: var(--theme-text);
   text-decoration: none;
 }
 
 nav.site-nav {
   display: flex;
   gap: 1.2rem;
-  font-size: 0.95rem;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  flex-wrap: wrap;
 }
 
 nav.site-nav a {
-  color: var(--text-color);
+  color: var(--theme-text-muted);
   text-decoration: none;
-  font-weight: 500;
-  opacity: 0.85;
-  transition: opacity 0.15s ease, color 0.15s ease;
+  border-bottom: 1px solid var(--theme-border);
+  padding-bottom: 2px;
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 
 nav.site-nav a:hover,
 nav.site-nav a.active {
-  color: var(--link-color);
-  opacity: 1;
+  color: var(--theme-accent);
+  border-color: var(--theme-accent);
 }
 
 .intro-banner {
   margin-bottom: 2rem;
   padding-bottom: 1rem;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--theme-border);
 }
 
 .intro-banner h1 {
   margin: 0 0 0.5rem 0;
   font-size: 1.75rem;
+  color: var(--theme-text);
 }
 
 .intro-banner p {
-  color: var(--text-muted);
+  color: var(--theme-text-muted);
+  font-size: 1rem;
+  line-height: 1.6;
   margin: 0;
 }
 
@@ -108,15 +86,16 @@ nav.site-nav a.active {
 }
 
 .bookmark-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
+  background: var(--theme-card-bg);
+  border: 1px solid var(--theme-border);
+  border-radius: 6px;
   padding: 1.25rem;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
 }
 
 .bookmark-card:hover {
-  border-color: var(--link-color);
+  border-color: var(--theme-accent);
+  background: var(--theme-card-hover-bg);
 }
 
 .bookmark-content-row {
@@ -129,10 +108,10 @@ nav.site-nav a.active {
   flex-shrink: 0;
   width: 140px;
   height: 95px;
-  border-radius: 6px;
+  border-radius: 4px;
   overflow: hidden;
-  border: 1px solid var(--border-color);
-  background: var(--code-bg);
+  border: 1px solid var(--theme-border);
+  background: var(--theme-surface-well);
 }
 
 .bookmark-thumbnail img {
@@ -149,9 +128,10 @@ nav.site-nav a.active {
 
 .bookmark-favicon {
   vertical-align: -2px;
-  margin-right: 4px;
+  margin-right: 6px;
   border-radius: 2px;
 }
+
 .bookmark-title-row {
   margin: 0 0 0.4rem 0;
   font-size: 1.15rem;
@@ -159,40 +139,46 @@ nav.site-nav a.active {
 }
 
 .bookmark-link {
-  color: var(--link-color);
-  text-decoration: none;
+  color: var(--hue-cyan);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--hue-cyan) 40%, transparent);
+  text-underline-offset: 2px;
   word-break: break-word;
+  transition: color 0.15s, text-decoration-color 0.15s;
 }
 
 .bookmark-link:hover {
-  text-decoration: underline;
+  color: var(--theme-accent-hover);
+  text-decoration-color: var(--theme-accent-hover);
 }
 
 .bookmark-url {
   font-family: var(--font-mono);
   font-size: 0.8rem;
-  color: var(--text-muted);
+  color: var(--theme-text-faint);
   word-break: break-all;
   margin-bottom: 0.6rem;
 }
 
 .bookmark-desc {
   font-size: 0.95rem;
-  color: var(--text-color);
+  color: var(--theme-text);
+  line-height: 1.5;
   margin: 0.5rem 0;
   white-space: pre-line;
 }
 
+/* Speech bubble markdown notes */
 .bookmark-notes {
   position: relative;
-  background: var(--code-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 0.65rem 0.9rem;
+  background: var(--theme-surface-well);
+  border: 1px solid var(--theme-border);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
   margin: 0.85rem 0 0.6rem 0;
   font-size: 0.9rem;
   font-style: italic;
-  color: var(--text-color);
+  color: var(--theme-text-muted);
   line-height: 1.5;
 }
 
@@ -203,9 +189,9 @@ nav.site-nav a.active {
   left: 1.5rem;
   width: 10px;
   height: 10px;
-  background: var(--code-bg);
-  border-top: 1px solid var(--border-color);
-  border-left: 1px solid var(--border-color);
+  background: var(--theme-surface-well);
+  border-top: 1px solid var(--theme-border);
+  border-left: 1px solid var(--theme-border);
   transform: rotate(45deg);
 }
 
@@ -231,24 +217,22 @@ nav.site-nav a.active {
   font-style: normal;
   font-family: var(--font-mono);
   font-size: 0.82em;
-  background: rgba(0, 0, 0, 0.05);
+  background: var(--theme-tag-bg);
+  border: 1px solid var(--theme-border-subtle);
+  color: var(--theme-tag-text);
   padding: 0.1em 0.3em;
   border-radius: 3px;
 }
 
 .bookmark-notes a {
-  color: var(--link-color);
+  color: var(--hue-cyan);
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--hue-cyan) 40%, transparent);
 }
 
 .bookmark-notes a:hover {
-  color: var(--link-hover);
-}
-
-@media (prefers-color-scheme: dark) {
-  .bookmark-notes code {
-    background: rgba(255, 255, 255, 0.1);
-  }
+  color: var(--theme-accent-hover);
+  text-decoration-color: var(--theme-accent-hover);
 }
 
 .bookmark-meta {
@@ -257,8 +241,9 @@ nav.site-nav a.active {
   align-items: center;
   gap: 0.5rem 1rem;
   margin-top: 0.8rem;
+  font-family: var(--font-mono);
   font-size: 0.82rem;
-  color: var(--text-muted);
+  color: var(--theme-text-faint);
 }
 
 .bookmark-tags {
@@ -268,17 +253,21 @@ nav.site-nav a.active {
 }
 
 .tag-badge {
-  background-color: var(--tag-bg);
-  color: var(--tag-text);
-  padding: 0.15rem 0.55rem;
-  border-radius: 9999px;
+  background-color: var(--theme-tag-bg);
+  color: var(--theme-tag-text);
+  border: 1px solid var(--theme-border);
+  padding: 0.12rem 0.55rem;
+  border-radius: 3px;
   text-decoration: none;
-  font-size: 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
   font-weight: 500;
+  transition: color 0.15s, border-color 0.15s;
 }
 
 .tag-badge:hover {
-  filter: brightness(0.92);
+  color: var(--hue-cyan);
+  border-color: var(--hue-cyan);
 }
 
 .bookmark-actions {
@@ -288,12 +277,12 @@ nav.site-nav a.active {
 }
 
 .bookmark-actions a {
-  color: var(--text-muted);
+  color: var(--theme-text-faint);
   text-decoration: none;
 }
 
 .bookmark-actions a:hover {
-  color: var(--link-color);
+  color: var(--theme-accent);
   text-decoration: underline;
 }
 
@@ -306,15 +295,17 @@ nav.site-nav a.active {
 }
 
 .year-card {
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border: 1px solid var(--theme-border);
+  border-radius: 6px;
   padding: 1.25rem;
-  background: var(--card-bg);
+  background: var(--theme-card-bg);
 }
 
 .year-card h2 {
   margin: 0 0 0.8rem 0;
+  font-family: var(--font-mono);
   font-size: 1.25rem;
+  color: var(--theme-accent);
 }
 
 .month-list {
@@ -327,62 +318,125 @@ nav.site-nav a.active {
 }
 
 .month-list a {
-  color: var(--link-color);
+  color: var(--theme-text);
   text-decoration: none;
   font-size: 0.9rem;
 }
 
 .month-list a:hover {
+  color: var(--theme-accent-hover);
   text-decoration: underline;
 }
 
 .month-count {
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--text-muted);
+  color: var(--theme-text-faint);
 }
 
 .tag-cloud {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: 0.5rem;
   margin-top: 1.5rem;
 }
 
 .tag-pill {
-  border: 1px solid var(--border-color);
-  background: var(--card-bg);
-  padding: 0.35rem 0.75rem;
-  border-radius: 6px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-card-bg);
+  padding: 0.3rem 0.65rem;
+  border-radius: 4px;
   text-decoration: none;
-  color: var(--text-color);
-  font-size: 0.9rem;
+  color: var(--theme-text);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+  transition: border-color 0.15s, background-color 0.15s;
 }
 
 .tag-pill:hover {
-  border-color: var(--link-color);
-  color: var(--link-color);
+  border-color: var(--theme-accent);
+  color: var(--theme-accent);
+  background: var(--theme-card-hover-bg);
 }
 
 .tag-pill .count {
-  font-size: 0.75rem;
-  background: var(--tag-bg);
-  color: var(--tag-text);
-  padding: 0.1rem 0.4rem;
+  font-size: 0.72rem;
+  background: color-mix(in srgb, var(--theme-accent) 15%, transparent);
+  color: var(--theme-accent);
+  padding: 0.1rem 0.45rem;
   border-radius: 9999px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pagination */
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 2.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+}
+
+.pagination a,
+.pagination span {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--theme-border);
+  border-radius: 4px;
+  color: var(--theme-text);
+  text-decoration: none;
+}
+
+.pagination a:hover {
+  border-color: var(--theme-accent);
+  color: var(--theme-accent);
+}
+
+.pagination .current {
+  background: var(--theme-tag-bg);
+  border-color: var(--theme-accent);
+  color: var(--theme-accent);
+  font-weight: 600;
+}
+
+/* Pagefind search integration */
+#search-box {
+  margin-top: 1.5rem;
+  margin-bottom: 2rem;
+}
+
+.pagefind-ui {
+  --pagefind-ui-scale: 0.95;
+  --pagefind-ui-primary: var(--theme-accent);
+  --pagefind-ui-text: var(--theme-text);
+  --pagefind-ui-background: var(--theme-card-bg);
+  --pagefind-ui-border: var(--theme-border);
+  --pagefind-ui-tag: var(--theme-tag-bg);
+  --pagefind-ui-border-width: 1px;
+  --pagefind-ui-border-radius: 6px;
+  --pagefind-ui-font: var(--font-serif);
 }
 
 footer.site-footer {
-  border-top: 1px solid var(--border-color);
+  border-top: 1px solid var(--theme-border);
   margin-top: 3rem;
   padding-top: 1.5rem;
   text-align: center;
-  font-size: 0.85rem;
-  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--theme-text-faint);
+  line-height: 1.6;
 }
 
-#search-box {
-  margin-top: 1.5rem;
+footer.site-footer a {
+  color: var(--theme-text-muted);
+  text-decoration: underline;
+}
+
+footer.site-footer a:hover {
+  color: var(--theme-accent);
 }
