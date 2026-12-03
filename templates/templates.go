@@ -79,6 +79,9 @@ func funcMap(baseURL string, siteTitle string) template.FuncMap {
 		"designMazeJS": func() template.JS {
 			return design.MazeJS()
 		},
+		"outpostNav": func() template.HTML {
+			return design.OutpostNav("links")
+		},
 		"relURL": relURL,
 		"siteTitle": func() string {
 			return siteTitle

@@ -17,7 +17,7 @@
 <body>
   <div class="sheet">
     <header class="site-header" data-pagefind-ignore>
-      <a href="{{relURL "/"}}" class="site-title">{{siteTitle}}</a>
+      <a href="{{relURL "/"}}" class="site-title"><span class="site-glyph">🗃️</span> {{siteTitle}}</a>
       <nav class="site-nav">
         <a href="{{relURL "/"}}">Recent</a>
         <a href="{{relURL "archive/"}}">Timeline</a>
@@ -26,6 +26,7 @@
         {{range sitePages}}
         <a href="{{relURL .Path}}">{{.Title}}</a>
         {{end}}
+        {{outpostNav}}
       </nav>
     </header>
 
