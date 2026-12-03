@@ -6,5 +6,7 @@ github.com/lmorchard/outpost-design v0.3.0 h1:o5QJK/reZZqrpgK7GRYtw4fgkLZd7/eL84
 github.com/lmorchard/outpost-design v0.3.0/go.mod h1:HRjPbIJBPIbZEQLKDEY44pOHg7JmafNKG4C4JfBWXZ4=
 github.com/lmorchard/outpost-design v0.4.0 h1:dazMYljqTgH7DOWY2ow9GdXkWt/ghU4Rm+F4wILCMuM=
 github.com/lmorchard/outpost-design v0.4.0/go.mod h1:HRjPbIJBPIbZEQLKDEY44pOHg7JmafNKG4C4JfBWXZ4=
+github.com/lmorchard/outpost-design v0.4.1 h1:2a7uC7qRDJZExpFbBQFmDPRjpYYtkM63EUyC9jKxF8w=
+github.com/lmorchard/outpost-design v0.4.1/go.mod h1:HRjPbIJBPIbZEQLKDEY44pOHg7JmafNKG4C4JfBWXZ4=
 github.com/yuin/goldmark v1.7.8 h1:iERMLn0/QJeHFhxSt3p6PeN9mGnvIKSpG9YYorDMnic=
 github.com/yuin/goldmark v1.7.8/go.mod h1:uzxRWxtg69N339t3louHJ7+O03ezfj6PlliRlaOzY1E=
