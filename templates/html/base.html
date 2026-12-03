@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="alternate" type="application/rss+xml" title="{{siteTitle}} RSS" href="{{relURL "feed.xml"}}">
+  {{favicon}}
   {{block "head" .}}{{end}}
   <style>
 {{designCSS}}
@@ -17,7 +18,7 @@
 <body>
   <div class="sheet">
     <header class="site-header" data-pagefind-ignore>
-      <a href="{{relURL "/"}}" class="site-title"><span class="site-glyph">🗃️</span> {{siteTitle}}</a>
+      {{siteBranding}}
       <nav class="site-nav">
         <a href="{{relURL "/"}}">Recent</a>
         <a href="{{relURL "archive/"}}">Timeline</a>

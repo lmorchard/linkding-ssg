@@ -82,6 +82,12 @@ func funcMap(baseURL string, siteTitle string) template.FuncMap {
 		"outpostNav": func() template.HTML {
 			return design.OutpostNav("links")
 		},
+		"siteBranding": func() template.HTML {
+			return design.SiteBranding("links", siteTitle, relURL("/"))
+		},
+		"favicon": func() template.HTML {
+			return design.FaviconHTML()
+		},
 		"relURL": relURL,
 		"siteTitle": func() string {
 			return siteTitle
