@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"strconv"
@@ -17,6 +20,7 @@ import (
 	"github.com/lmorchard/linkding-ssg/pkg/storage"
 	"github.com/lmorchard/linkding-ssg/templates"
 )
+
 var (
 	version = "dev"
 	commit  = "none"
@@ -220,6 +224,7 @@ func runBuild(args []string) error {
 	token := fs.String("token", getEnvOrDefault("LINKDING_TOKEN", ""), "Linkding API token for downloading remote assets (or LINKDING_TOKEN env)")
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	runIndexer := fs.Bool("index", getEnvBoolOrDefault("LINKDING_AUTO_INDEX", false), "Run Pagefind indexer automatically after build (or LINKDING_AUTO_INDEX env)")
+	skipUnchanged := fs.Bool("skip-unchanged", false, "Skip the build and index when nothing changed since the last complete build")
 	fs.Parse(args)
 	snapshot, err := storage.LoadSnapshot(*input)
 	if err != nil {
@@ -244,6 +249,22 @@ func runBuild(args []string) error {
 		return fmt.Errorf("initializing generator: %w", err)
 	}
 
+	fingerprint, err := generator.Fingerprint(snapshot.Bookmarks,
+		"program="+programDigest(),
+		fmt.Sprintf("index=%t", *runIndexer),
+		"pagefind-path="+*pagefindPath,
+	)
+	if err != nil {
+		return fmt.Errorf("fingerprinting build inputs: %w", err)
+	}
+	if *skipUnchanged && ssg.ReadFingerprint(*outputDir) == fingerprint {
+		log.Printf("Nothing changed since the last complete build into %s; skipping build and index.", *outputDir)
+		return nil
+	}
+	if err := ssg.ClearFingerprint(*outputDir); err != nil {
+		return fmt.Errorf("clearing build fingerprint: %w", err)
+	}
+
 	log.Printf("Generating static site into %s...", *outputDir)
 	if err := generator.Generate(snapshot.Bookmarks); err != nil {
 		return fmt.Errorf("generating site: %w", err)
@@ -261,7 +282,30 @@ func runBuild(args []string) error {
 		log.Println("Search indexing complete!")
 	}
 
+	if err := ssg.WriteFingerprint(*outputDir, fingerprint); err != nil {
+		return fmt.Errorf("recording build fingerprint: %w", err)
+	}
 	return nil
+}
+
+// programDigest identifies the running binary by content, so that an upgrade
+// rebuilds the site even when the version string is unchanged ("dev" builds).
+// Templates and static assets are embedded, so this covers them too.
+func programDigest() string {
+	path, err := os.Executable()
+	if err != nil {
+		return version + "+" + commit
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return version + "+" + commit
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return version + "+" + commit
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func runIndex(args []string) error {
@@ -304,6 +348,7 @@ func runSync(args []string) error {
 	assetDirsStr := fs.String("asset-dirs", getEnvOrDefault("LINKDING_ASSET_DIRS", ""), "Comma-separated local directories to search for favicons and preview images (or LINKDING_ASSET_DIRS env)")
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	skipIndex := fs.Bool("skip-index", false, "Skip Pagefind search indexing step")
+	force := fs.Bool("force", false, "Rebuild and reindex even when nothing changed since the last complete build")
 	fs.Parse(args)
 
 	backupArgs := []string{"--url", *apiURL, "--token", *token, "--output", *dataSnapshot}
@@ -335,6 +380,9 @@ func runSync(args []string) error {
 	}
 	if !*skipIndex {
 		buildArgs = append(buildArgs, "--index")
+	}
+	if !*force {
+		buildArgs = append(buildArgs, "--skip-unchanged")
 	}
 	return runBuild(buildArgs)
 }
