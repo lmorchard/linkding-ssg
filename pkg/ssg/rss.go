@@ -1,11 +1,10 @@
 package ssg
 
 import (
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,7 +21,7 @@ type RSSChannel struct {
 	Title         string    `xml:"title"`
 	Link          string    `xml:"link"`
 	Description   string    `xml:"description"`
-	LastBuildDate string    `xml:"lastBuildDate"`
+	LastBuildDate string    `xml:"lastBuildDate,omitempty"`
 	Items         []RSSItem `xml:"item"`
 }
 
@@ -46,8 +45,23 @@ type RSSEnclosure struct {
 	Type string `xml:"type,attr"`
 }
 
-// GenerateRSS creates an RSS 2.0 XML file from a slice of bookmarks.
+// GenerateRSS writes an RSS 2.0 file for bookmarks, leaving the file alone
+// when it already holds the same feed.
 func GenerateRSS(filePath, title, siteLink, description string, bookmarks []linkding.Bookmark, limit int) error {
+	content, err := RenderRSS(title, siteLink, description, bookmarks, limit)
+	if err != nil {
+		return err
+	}
+	_, err = writeIfChanged(filePath, content)
+	return err
+}
+
+// RenderRSS renders an RSS 2.0 feed of the first limit bookmarks.
+//
+// lastBuildDate is the newest item's date rather than the time of the build,
+// so the same bookmarks always render the same bytes and an unchanged feed is
+// not rewritten (or re-fetched by readers) on every run.
+func RenderRSS(title, siteLink, description string, bookmarks []linkding.Bookmark, limit int) ([]byte, error) {
 	if limit <= 0 {
 		limit = 15
 	}
@@ -56,6 +70,7 @@ func GenerateRSS(filePath, title, siteLink, description string, bookmarks []link
 	}
 
 	var items []RSSItem
+	var newest time.Time
 	for _, b := range bookmarks {
 		descParts := []string{}
 		if desc := b.DisplayDescription(); desc != "" {
@@ -72,6 +87,9 @@ func GenerateRSS(filePath, title, siteLink, description string, bookmarks []link
 		pubDate := ""
 		if !itemDate.IsZero() && itemDate.Year() > 1 {
 			pubDate = itemDate.UTC().Format(time.RFC1123Z)
+			if itemDate.After(newest) {
+				newest = itemDate
+			}
 		}
 
 		item := RSSItem{
@@ -103,42 +121,30 @@ func GenerateRSS(filePath, title, siteLink, description string, bookmarks []link
 		items = append(items, item)
 	}
 
+	lastBuildDate := ""
+	if !newest.IsZero() {
+		lastBuildDate = newest.UTC().Format(time.RFC1123Z)
+	}
 	feed := RSSFeed{
 		Version: "2.0",
 		Channel: RSSChannel{
 			Title:         title,
 			Link:          siteLink,
 			Description:   description,
-			LastBuildDate: time.Now().UTC().Format(time.RFC1123Z),
+			LastBuildDate: lastBuildDate,
 			Items:         items,
 		},
 	}
 
-	dir := filepath.Dir(filePath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("creating directory %s: %w", dir, err)
-	}
-
-	f, err := os.Create(filePath)
-	if err != nil {
-		return fmt.Errorf("creating RSS file %s: %w", filePath, err)
-	}
-	defer f.Close()
-
-	if _, err := f.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"); err != nil {
-		return err
-	}
-
-	encoder := xml.NewEncoder(f)
+	var buf bytes.Buffer
+	buf.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+	encoder := xml.NewEncoder(&buf)
 	encoder.Indent("", "  ")
 	if err := encoder.Encode(feed); err != nil {
-		return fmt.Errorf("encoding RSS XML: %w", err)
+		return nil, fmt.Errorf("encoding RSS XML: %w", err)
 	}
-	if _, err := f.WriteString("\n"); err != nil {
-		return err
-	}
-
-	return nil
+	buf.WriteString("\n")
+	return buf.Bytes(), nil
 }
 
 // FullURL resolves a relative path against baseURL.

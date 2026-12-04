@@ -109,6 +109,17 @@ Ideal for cron jobs or automated daily tasks:
 ./linkding-ssg sync
 ```
 
+`sync` is cheap to run often:
+
+- If nothing changed since the last complete build (bookmarks, templates,
+  static files, custom pages, options, or the binary itself), it skips the build
+  and the search index. The record of that build is
+  `dist/.linkding-ssg-build`. Pass `--force` to rebuild anyway.
+- When something did change, every page is rendered but only files whose
+  content differs are written. Unchanged pages keep their modification time, so
+  `rsync -t` uploads just what changed. On a 44k-bookmark site, one new bookmark
+  rewrites about 14 files.
+
 ---
 
 ## Configuration Reference

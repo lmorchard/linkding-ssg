@@ -64,14 +64,15 @@ func TestRunBuild_SkipUnchanged(t *testing.T) {
 		t.Error("a changed snapshot did not rebuild")
 	}
 
-	// Without --skip-unchanged (as sync --force) the site is always rebuilt.
-	if err := os.Chtimes(index, old, old); err != nil {
+	// Without --skip-unchanged (as sync --force) the site is always rebuilt, so
+	// a page removed from dist/ comes back even though nothing else changed.
+	if err := os.Remove(index); err != nil {
 		t.Fatal(err)
 	}
 	if err := runBuild(args[:len(args)-1]); err != nil {
 		t.Fatalf("forced build: %v", err)
 	}
-	if modTime().Equal(old) {
-		t.Error("a build without --skip-unchanged was skipped")
+	if _, err := os.Stat(index); err != nil {
+		t.Errorf("a build without --skip-unchanged was skipped: %v", err)
 	}
 }

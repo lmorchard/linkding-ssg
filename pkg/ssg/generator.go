@@ -1,10 +1,10 @@
 package ssg
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"html/template"
-	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -35,6 +35,9 @@ type GeneratorOptions struct {
 type Generator struct {
 	opts      GeneratorOptions
 	templates *templates.TemplateSet
+
+	written   atomic.Uint64
+	unchanged atomic.Uint64
 }
 
 // NewGenerator initializes a new Generator.
@@ -105,6 +108,8 @@ func NewGenerator(opts GeneratorOptions) (*Generator, error) {
 // Generate renders the full site into OutputDir.
 func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
 	start := time.Now()
+	g.written.Store(0)
+	g.unchanged.Store(0)
 
 	// Clean or ensure output directory exists
 	if err := os.MkdirAll(g.opts.OutputDir, 0755); err != nil {
@@ -179,7 +184,7 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
 	mainFeedTitle := g.opts.SiteTitle
 	mainFeedLink := FullURL(g.opts.BaseURL, "/")
 	mainFeedDesc := "Recent bookmarks"
-	if err := GenerateRSS(mainFeedPath, mainFeedTitle, mainFeedLink, mainFeedDesc, idx.AllBookmarks, g.opts.RSSLimit); err != nil {
+	if err := g.writeRSS(mainFeedPath, mainFeedTitle, mainFeedLink, mainFeedDesc, idx.AllBookmarks); err != nil {
 		return fmt.Errorf("generating main RSS: %w", err)
 	}
 
@@ -213,26 +218,37 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
 
 	elapsed := time.Since(start)
 	totalPages := 1 /*index*/ + 1 /*archive*/ + len(idx.Months) + 1 /*tags*/ + len(idx.Tags) + len(idx.AllBookmarks) + 1 /*search*/ + len(customPages)
-	log.Printf("Static generation finished in %v: wrote %d HTML pages to %s.", elapsed.Round(time.Millisecond), totalPages, g.opts.OutputDir)
+	log.Printf("Static generation finished in %v: rendered %d HTML pages into %s; %d files written, %d left unchanged.",
+		elapsed.Round(time.Millisecond), totalPages, g.opts.OutputDir, g.written.Load(), g.unchanged.Load())
 	return nil
 }
 func (g *Generator) renderFile(relPath string, tmpl *template.Template, data any) error {
-	fullPath := filepath.Join(g.opts.OutputDir, relPath)
-	dir := filepath.Dir(fullPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("creating directory %s: %w", dir, err)
-	}
-
-	f, err := os.Create(fullPath)
-	if err != nil {
-		return fmt.Errorf("creating file %s: %w", fullPath, err)
-	}
-	defer f.Close()
-
-	if err := tmpl.ExecuteTemplate(f, "base", data); err != nil {
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "base", data); err != nil {
 		return fmt.Errorf("executing template for %s: %w", relPath, err)
 	}
+	return g.write(filepath.Join(g.opts.OutputDir, relPath), buf.Bytes())
+}
 
+func (g *Generator) writeRSS(filePath, title, siteLink, description string, bookmarks []linkding.Bookmark) error {
+	content, err := RenderRSS(title, siteLink, description, bookmarks, g.opts.RSSLimit)
+	if err != nil {
+		return err
+	}
+	return g.write(filePath, content)
+}
+
+// write records each output file through writeIfChanged and counts the result.
+func (g *Generator) write(path string, content []byte) error {
+	wrote, err := writeIfChanged(path, content)
+	if err != nil {
+		return err
+	}
+	if wrote {
+		g.written.Add(1)
+	} else {
+		g.unchanged.Add(1)
+	}
 	return nil
 }
 
@@ -279,7 +295,7 @@ func (g *Generator) renderTagsParallel(tags []*TagBucket) error {
 				tagFeedTitle := fmt.Sprintf("%s - #%s", g.opts.SiteTitle, tag.Name)
 				tagFeedLink := FullURL(g.opts.BaseURL, fmt.Sprintf("tags/%s/", tagSlug))
 				tagFeedDesc := fmt.Sprintf("Recent bookmarks tagged #%s", tag.Name)
-				if err := GenerateRSS(tagFeedPath, tagFeedTitle, tagFeedLink, tagFeedDesc, tag.Bookmarks, g.opts.RSSLimit); err != nil {
+				if err := g.writeRSS(tagFeedPath, tagFeedTitle, tagFeedLink, tagFeedDesc, tag.Bookmarks); err != nil {
 					errMu.Lock()
 					if firstErr == nil {
 						firstErr = fmt.Errorf("generating tag RSS for %s: %w", tag.Name, err)
@@ -378,18 +394,11 @@ func (g *Generator) copyStaticAssets() error {
 				if d.IsDir() {
 					return os.MkdirAll(destPath, 0755)
 				}
-				srcFile, err := os.Open(path)
+				content, err := os.ReadFile(path)
 				if err != nil {
 					return err
 				}
-				defer srcFile.Close()
-				dstFile, err := os.Create(destPath)
-				if err != nil {
-					return err
-				}
-				defer dstFile.Close()
-				_, err = io.Copy(dstFile, srcFile)
-				return err
+				return g.write(destPath, content)
 			})
 		}
 	}
@@ -409,19 +418,10 @@ func (g *Generator) copyStaticAssets() error {
 			return os.MkdirAll(destPath, 0755)
 		}
 
-		srcFile, err := staticSub.Open(path)
+		content, err := fs.ReadFile(staticSub, path)
 		if err != nil {
 			return err
 		}
-		defer srcFile.Close()
-
-		dstFile, err := os.Create(destPath)
-		if err != nil {
-			return err
-		}
-		defer dstFile.Close()
-
-		_, err = io.Copy(dstFile, srcFile)
-		return err
+		return g.write(destPath, content)
 	})
 }
