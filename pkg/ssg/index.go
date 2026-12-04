@@ -44,6 +44,7 @@ type MonthBucket struct {
 	Next      *MonthBucket
 	Bookmarks []linkding.Bookmark
 }
+
 func (m MonthBucket) MonthName() string {
 	return m.Month.String()
 }

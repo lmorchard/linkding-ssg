@@ -1,4 +1,4 @@
-.PHONY: setup build run clean lint format test
+.PHONY: setup build run clean lint format test check
 
 # Build variables
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -40,6 +40,16 @@ format:
 	else \
 		echo "ℹ️  Run 'make setup' to install gofumpt for strict formatting"; \
 	fi
+
+# Static checks: go vet, and every Go file gofmt-clean
+lint:
+	@go vet ./...
+	@unformatted="$$(gofmt -l .)"; \
+	if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
+	@echo "✅ Lint passed"
+
+# Lint and test
+check: lint test
 
 # Run tests
 test:
