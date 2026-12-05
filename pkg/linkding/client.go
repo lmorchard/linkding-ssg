@@ -51,6 +51,7 @@ func (b *Bookmark) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
+
 // Date returns the best timestamp available (DateCreated, DateAdded, or DateModified).
 func (b Bookmark) Date() time.Time {
 	if !b.DateCreated.IsZero() {
@@ -90,10 +91,10 @@ type BookmarkListResponse struct {
 
 // Snapshot represents our local backup envelope preserving all bookmarks and metadata.
 type Snapshot struct {
-	ExportedAt   time.Time  `json:"exported_at"`
-	ServerURL    string     `json:"server_url"`
-	TotalCount   int        `json:"total_count"`
-	Bookmarks    []Bookmark `json:"bookmarks"`
+	ExportedAt time.Time  `json:"exported_at"`
+	ServerURL  string     `json:"server_url"`
+	TotalCount int        `json:"total_count"`
+	Bookmarks  []Bookmark `json:"bookmarks"`
 }
 
 // Client interacts with the linkding REST API.
@@ -215,8 +216,8 @@ type ProgressCallback func(fetched int, total int)
 // StopPredicate returns true if fetching should stop upon seeing a bookmark.
 type StopPredicate func(b Bookmark) bool
 
- // FetchAllBookmarks iterates through all pages and collects all bookmarks.
- func (c *Client) FetchAllBookmarks(ctx context.Context, pageSize int, progress ProgressCallback) ([]Bookmark, error) {
+// FetchAllBookmarks iterates through all pages and collects all bookmarks.
+func (c *Client) FetchAllBookmarks(ctx context.Context, pageSize int, progress ProgressCallback) ([]Bookmark, error) {
 	return c.FetchBookmarksIncremental(ctx, pageSize, nil, progress)
 }
 

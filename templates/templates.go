@@ -60,6 +60,7 @@ type NavPage struct {
 	Title string
 	Path  string
 }
+
 func funcMap(baseURL string, siteTitle string) template.FuncMap {
 	if siteTitle == "" {
 		siteTitle = "Bookmarks"

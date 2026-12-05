@@ -20,7 +20,7 @@ import (
 // SyncOptions configures local asset caching and copying.
 type SyncOptions struct {
 	OutputDir   string
-	DataDir     string // e.g. "data"
+	DataDir     string   // e.g. "data"
 	AssetDirs   []string // e.g. ["/home/.../data/favicons", "/home/.../data/previews"]
 	ApiToken    string
 	Concurrency int

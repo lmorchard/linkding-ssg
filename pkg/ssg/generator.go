@@ -23,9 +23,9 @@ type GeneratorOptions struct {
 	OutputDir    string
 	BaseURL      string
 	RecentLimit  int
-	RSSLimit     int    // number of recent items to include in RSS feeds (default 15)
-	Concurrency  int    // number of parallel worker goroutines (default runtime.NumCPU())
-	SiteTitle    string // site title for RSS feeds
+	RSSLimit     int      // number of recent items to include in RSS feeds (default 15)
+	Concurrency  int      // number of parallel worker goroutines (default runtime.NumCPU())
+	SiteTitle    string   // site title for RSS feeds
 	TemplatesDir string   // optional template directory override
 	StaticDir    string   // optional static assets directory override
 	PagesDir     string   // optional markdown custom pages directory (default: data/pages)
