@@ -113,3 +113,37 @@ func TestFingerprintFile_RoundTrip(t *testing.T) {
 		t.Fatalf("cleared file read as %q", got)
 	}
 }
+
+func TestSiteFingerprint_IgnoresBookmarksButNotOverrides(t *testing.T) {
+	opts, bookmarks := fingerprintFixture(t)
+	opts.StaticDir = filepath.Join(t.TempDir(), "static")
+	if err := os.MkdirAll(opts.StaticDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	site := func() string {
+		t.Helper()
+		gen, err := NewGenerator(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fp, err := gen.SiteFingerprint("program=a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fp
+	}
+
+	base := site()
+	if site() != base {
+		t.Fatal("the same options gave two site fingerprints")
+	}
+	if mustFingerprint(t, opts, bookmarks, "program=a") == base {
+		t.Error("the full fingerprint equals the site fingerprint; bookmarks are not in it")
+	}
+	if err := os.WriteFile(filepath.Join(opts.StaticDir, "extra.css"), []byte("body{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if site() == base {
+		t.Error("a new static override kept the site fingerprint")
+	}
+}

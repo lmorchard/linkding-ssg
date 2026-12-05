@@ -81,6 +81,9 @@ If you regenerated or edited files and only need to re-index:
 ./linkding-ssg index --site-dir dist
 ```
 
+`index` builds one search index from every page, so it refuses a site built
+with a history boundary (see §7). Run `build --index` there instead.
+
 ### 4. Local Preview Server
 
 Start a local HTTP server at `http://localhost:8080`:
@@ -120,6 +123,67 @@ Ideal for cron jobs or automated daily tasks:
   `rsync -t` uploads just what changed. On a 44k-bookmark site, one new bookmark
   rewrites about 14 files.
 
+### 7. Incremental Builds and History
+
+Old bookmarks rarely change, so by default `build` and `sync` treat everything
+older than a **history boundary** as finished, and only re-render recent pages.
+
+- A **full build** renders every page. It then records the boundary (build
+  time minus `--history-days`, default 30) in `dist/.linkding-ssg-history`. With
+  `--index`, it builds two search indexes: `dist/pagefind-history/` for
+  permalinks dated before the boundary, and `dist/pagefind/` for the rest plus
+  custom pages.
+- An **incremental build** (the default) renders the home page, archive, tag
+  index, feeds, search and custom pages. It also renders the permalinks, tag
+  pages and month pages (with their neighbours) that hold a bookmark dated on or
+  after the boundary. It rebuilds only `dist/pagefind/`. Everything else is left
+  as the last full build wrote it. The search page queries both indexes.
+
+The boundary stays where the last full build put it. It does not move forward
+day by day, so every bookmark is in exactly one search index. Run a full build
+regularly (weekly, say) to move it forward:
+
+```bash
+./linkding-ssg sync --full-build
+```
+
+A full build also happens automatically when:
+
+- no boundary has been recorded;
+- `--history-days` changed;
+- templates, static files, custom pages, options or the binary changed;
+- a new bookmark is dated before the boundary (an import into the past);
+- no bookmark is recent any more.
+
+`--history-days 0` turns all of this off: every build renders everything into
+one search index.
+
+Three flags sound alike:
+
+- `--full-build` renders every page;
+- `--force` (sync) ignores the "nothing changed" check;
+- `--full` fetches every bookmark from Linkding, rather than only new ones.
+
+An incremental backup never sees edits to old bookmarks, so after editing some,
+run `sync --full --full-build`. The same goes for any `sync --full` (or
+`LINKDING_FULL_BACKUP=true`). An incremental build only notices a bookmark it
+has never seen, so these changes wait for the next full build:
+
+- retagging or deleting a recent bookmark (the old tag's page keeps listing it);
+- an existing bookmark that reappears or is redated to before the boundary.
+
+If you ejected templates before this feature, update `data/templates/search.html`
+from a fresh `eject`. The old page searches only `pagefind/`, which now holds
+just the recent bookmarks.
+
+When publishing `dist/` with rsync, exclude the state files and pagefind's
+scratch directories:
+
+```bash
+rsync -rlt --delete --exclude .linkding-ssg-build --exclude .linkding-ssg-history \
+  --exclude .pagefind-src --exclude .pagefind-out dist/ host:/path/
+```
+
 ---
 
 ## Configuration Reference
@@ -145,4 +209,6 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--concurrency` | `LINKDING_CONCURRENCY` | System CPU count | Number of parallel worker goroutines |
 | `--pagefind-path` | `LINKDING_PAGEFIND_PATH` | Embedded standalone binary | Path to pagefind executable |
 | `--index` | `LINKDING_AUTO_INDEX` | `false` | Run Pagefind indexer after build |
+| `--history-days` | `LINKDING_HISTORY_DAYS` | `30` | Days of bookmarks an incremental build re-renders, from the last full build; `0` renders everything every time |
+| `--full-build` | — | `false` | Render every page and move the history boundary forward |
 | `--addr` | `LINKDING_SERVE_ADDR` | `:8080` | Address for `serve` preview |

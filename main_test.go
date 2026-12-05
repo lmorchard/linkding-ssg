@@ -1,12 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lmorchard/linkding-ssg/pkg/linkding"
+	"github.com/lmorchard/linkding-ssg/pkg/ssg"
 	"github.com/lmorchard/linkding-ssg/pkg/storage"
 )
 
@@ -33,14 +40,7 @@ func TestRunBuild_SkipUnchanged(t *testing.T) {
 	if err := os.Chtimes(index, old, old); err != nil {
 		t.Fatal(err)
 	}
-	modTime := func() time.Time {
-		t.Helper()
-		info, err := os.Stat(index)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return info.ModTime()
-	}
+	modTime := func() time.Time { return fileModTime(t, index) }
 
 	// A fresh snapshot of the same bookmarks differs only in exported_at.
 	if err := storage.SaveSnapshot(snapshot, "http://linkding.test", bookmarks); err != nil {
@@ -74,5 +74,264 @@ func TestRunBuild_SkipUnchanged(t *testing.T) {
 	}
 	if _, err := os.Stat(index); err != nil {
 		t.Errorf("a build without --skip-unchanged was skipped: %v", err)
+	}
+}
+
+func fileModTime(t *testing.T, path string) time.Time {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.ModTime()
+}
+
+func saveSnapshot(t *testing.T, path string, bookmarks []linkding.Bookmark) {
+	t.Helper()
+	if err := storage.SaveSnapshot(path, "http://linkding.test", bookmarks); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunBuild_IncrementalLeavesHistoryAlone(t *testing.T) {
+	t.Chdir(t.TempDir())
+	snapshot := filepath.Join("data", "bookmarks.json")
+	now := time.Now().UTC()
+	bookmarks := []linkding.Bookmark{
+		{ID: 1, URL: "https://old.example/", Title: "Old", TagNames: []string{"old"}, DateCreated: now.AddDate(-1, 0, 0)},
+		{ID: 2, URL: "https://recent.example/", Title: "Recent", TagNames: []string{"new"}, DateCreated: now.AddDate(0, 0, -1)},
+	}
+	saveSnapshot(t, snapshot, bookmarks)
+	args := []string{"--input", snapshot, "--output-dir", "dist", "--history-days", "30"}
+	oldPermalink := filepath.Join("dist", "b", "000", "1", "index.html")
+	oldTag := filepath.Join("dist", "tags", "old", "index.html")
+
+	// 1. With no history recorded, the first build is a full one.
+	if err := runBuild(args); err != nil {
+		t.Fatalf("first build: %v", err)
+	}
+	first, ok := ssg.ReadHistory("dist")
+	if !ok {
+		t.Fatal("a full build recorded no history")
+	}
+	if first.Days != 30 || first.MaxID != 2 {
+		t.Errorf("history = %+v, want 30 days and MaxID 2", first)
+	}
+	if want := now.AddDate(0, 0, -30); first.Boundary.Sub(want).Abs() > time.Minute {
+		t.Errorf("boundary = %s, want about %s", first.Boundary, want)
+	}
+
+	// 2. A new recent bookmark: an incremental build leaves history alone.
+	for _, path := range []string{oldPermalink, oldTag} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bookmarks = append(bookmarks, linkding.Bookmark{ID: 3, URL: "https://newer.example/", Title: "Newer", TagNames: []string{"new"}, DateCreated: now})
+	saveSnapshot(t, snapshot, bookmarks)
+	if err := runBuild(args); err != nil {
+		t.Fatalf("incremental build: %v", err)
+	}
+	for _, path := range []string{oldPermalink, oldTag} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("an incremental build rendered %s", path)
+		}
+	}
+	if _, err := os.Stat(filepath.Join("dist", "b", "000", "3", "index.html")); err != nil {
+		t.Errorf("an incremental build skipped the new bookmark: %v", err)
+	}
+	if again, _ := ssg.ReadHistory("dist"); !again.Boundary.Equal(first.Boundary) {
+		t.Errorf("an incremental build moved the boundary from %s to %s", first.Boundary, again.Boundary)
+	}
+
+	// 3. --full-build renders history again.
+	if err := runBuild(append(args, "--full-build")); err != nil {
+		t.Fatalf("forced full build: %v", err)
+	}
+	if _, err := os.Stat(oldPermalink); err != nil {
+		t.Errorf("--full-build did not render history: %v", err)
+	}
+
+	// 4. Changing --history-days forces a full build.
+	if err := os.Remove(oldPermalink); err != nil {
+		t.Fatal(err)
+	}
+	if err := runBuild([]string{"--input", snapshot, "--output-dir", "dist", "--history-days", "60"}); err != nil {
+		t.Fatalf("build with new history days: %v", err)
+	}
+	if _, err := os.Stat(oldPermalink); err != nil {
+		t.Errorf("a change of --history-days did not force a full build: %v", err)
+	}
+	if h, _ := ssg.ReadHistory("dist"); h.Days != 60 {
+		t.Errorf("history days = %d, want 60", h.Days)
+	}
+
+	// 5. --history-days 0 turns the feature off and forgets the boundary.
+	if err := runBuild([]string{"--input", snapshot, "--output-dir", "dist", "--history-days", "0"}); err != nil {
+		t.Fatalf("build with history off: %v", err)
+	}
+	if _, ok := ssg.ReadHistory("dist"); ok {
+		t.Error("--history-days 0 left a history boundary behind")
+	}
+}
+
+// fragmentURLs decodes every fragment in a pagefind bundle and returns the
+// page URLs, sorted.
+func fragmentURLs(t *testing.T, bundle string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(bundle, "fragment"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var urls []string
+	for _, e := range entries {
+		f, err := os.Open(filepath.Join(bundle, "fragment", e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		zr, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(zr)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frag struct {
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("pagefind_dcd")), &frag); err != nil {
+			t.Fatalf("decoding fragment %s: %v", e.Name(), err)
+		}
+		urls = append(urls, frag.URL)
+	}
+	slices.Sort(urls)
+	return urls
+}
+
+func TestRunBuild_SplitsSearchIndex(t *testing.T) {
+	t.Chdir(t.TempDir())
+	snapshot := filepath.Join("data", "bookmarks.json")
+	now := time.Now().UTC()
+	bookmarks := []linkding.Bookmark{
+		{ID: 1, URL: "https://old.example/", Title: "Old", TagNames: []string{"old"}, DateCreated: now.AddDate(-1, 0, 0)},
+		{ID: 2, URL: "https://recent.example/", Title: "Recent", TagNames: []string{"new"}, DateCreated: now.AddDate(0, 0, -1)},
+	}
+	saveSnapshot(t, snapshot, bookmarks)
+	args := []string{"--input", snapshot, "--output-dir", "dist", "--history-days", "30", "--index"}
+	recentBundle := filepath.Join("dist", "pagefind")
+	historyBundle := filepath.Join("dist", "pagefind-history")
+	searchPage := func() string {
+		t.Helper()
+		content, err := os.ReadFile(filepath.Join("dist", "search", "index.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+	assertNoScratch := func() {
+		t.Helper()
+		for _, dir := range []string{".pagefind-src", ".pagefind-out"} {
+			if _, err := os.Stat(filepath.Join("dist", dir)); err == nil {
+				t.Errorf("dist/%s was left behind", dir)
+			}
+		}
+	}
+
+	// 1. A full build splits the index at the boundary.
+	if err := runBuild(args); err != nil {
+		t.Fatalf("full build: %v", err)
+	}
+	if got, want := fragmentURLs(t, recentBundle), []string{"/b/000/2/"}; !slices.Equal(got, want) {
+		t.Errorf("recent bundle = %v, want %v", got, want)
+	}
+	if got, want := fragmentURLs(t, historyBundle), []string{"/b/000/1/"}; !slices.Equal(got, want) {
+		t.Errorf("history bundle = %v, want %v", got, want)
+	}
+	if !strings.Contains(searchPage(), "pagefind-history") {
+		t.Error("the search page does not merge the history bundle")
+	}
+	if h, _ := ssg.ReadHistory("dist"); h.HistoryPages != 1 {
+		t.Errorf("history pages = %d, want 1", h.HistoryPages)
+	}
+	assertNoScratch()
+
+	// 2. An incremental build rebuilds only the recent bundle.
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	historyFiles, err := filepath.Glob(filepath.Join(historyBundle, "fragment", "*"))
+	if err != nil || len(historyFiles) == 0 {
+		t.Fatalf("no history fragments: %v", err)
+	}
+	for _, f := range historyFiles {
+		if err := os.Chtimes(f, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bookmarks = append(bookmarks, linkding.Bookmark{ID: 3, URL: "https://newer.example/", Title: "Newer", TagNames: []string{"new"}, DateCreated: now})
+	saveSnapshot(t, snapshot, bookmarks)
+	if err := runBuild(args); err != nil {
+		t.Fatalf("incremental build: %v", err)
+	}
+	if got, want := fragmentURLs(t, recentBundle), []string{"/b/000/2/", "/b/000/3/"}; !slices.Equal(got, want) {
+		t.Errorf("recent bundle = %v, want %v", got, want)
+	}
+	for _, f := range historyFiles {
+		if !fileModTime(t, f).Equal(old) {
+			t.Errorf("an incremental build rewrote %s", f)
+		}
+	}
+	if !strings.Contains(searchPage(), "pagefind-history") {
+		t.Error("an incremental build stopped merging the history bundle")
+	}
+	assertNoScratch()
+
+	// 3. --history-days 0: one complete index, no history bundle.
+	if err := runBuild([]string{"--input", snapshot, "--output-dir", "dist", "--history-days", "0", "--index"}); err != nil {
+		t.Fatalf("single-index build: %v", err)
+	}
+	if _, err := os.Stat(historyBundle); err == nil {
+		t.Error("a single-index build left the history bundle")
+	}
+	if got, want := fragmentURLs(t, recentBundle), []string{"/b/000/1/", "/b/000/2/", "/b/000/3/"}; !slices.Equal(got, want) {
+		t.Errorf("single bundle = %v, want %v", got, want)
+	}
+	if strings.Contains(searchPage(), "pagefind-history") {
+		t.Error("a single-index search page still merges the history bundle")
+	}
+	assertNoScratch()
+}
+
+func TestRunIndex_RefusesASplitSite(t *testing.T) {
+	t.Chdir(t.TempDir())
+	snapshot := filepath.Join("data", "bookmarks.json")
+	now := time.Now().UTC()
+	saveSnapshot(t, snapshot, []linkding.Bookmark{
+		{ID: 1, URL: "https://old.example/", Title: "Old", DateCreated: now.AddDate(-1, 0, 0)},
+		{ID: 2, URL: "https://recent.example/", Title: "Recent", DateCreated: now},
+	})
+	if err := runBuild([]string{"--input", snapshot, "--output-dir", "dist", "--history-days", "30"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ssg.ReadHistory("dist"); !ok {
+		t.Fatal("the build recorded no history boundary; the refusal below would prove nothing")
+	}
+
+	// index would put every page into dist/pagefind, while the search page
+	// also merges pagefind-history, so old bookmarks would show up twice.
+	err := runIndex([]string{"--site-dir", "dist"})
+	if err == nil || !strings.Contains(err.Error(), "build --index") {
+		t.Fatalf("err = %v, want a refusal pointing at build --index", err)
+	}
+	if _, statErr := os.Stat(filepath.Join("dist", "pagefind")); statErr == nil {
+		t.Error("index built dist/pagefind before refusing")
+	}
+
+	// With history off, index works as before.
+	if err := runBuild([]string{"--input", snapshot, "--output-dir", "dist", "--history-days", "0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runIndex([]string{"--site-dir", "dist"}); err != nil {
+		t.Fatalf("index on a single-index site: %v", err)
 	}
 }
