@@ -87,13 +87,13 @@ func TestGenerate_LeavesUnchangedFilesAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := gen.Generate(bookmarks); err != nil {
+	if _, err := gen.Generate(bookmarks, Build{}); err != nil {
 		t.Fatal(err)
 	}
 	ageAll(t, outDir)
 	before := modTimes(t, outDir)
 
-	if err := gen.Generate(bookmarks); err != nil {
+	if _, err := gen.Generate(bookmarks, Build{}); err != nil {
 		t.Fatal(err)
 	}
 	if gen.written.Load() != 0 {
@@ -107,7 +107,7 @@ func TestGenerate_LeavesUnchangedFilesAlone(t *testing.T) {
 
 	// Editing one bookmark rewrites the pages that show it and nothing else.
 	bookmarks[0].Title = "One, edited"
-	if err := gen.Generate(bookmarks); err != nil {
+	if _, err := gen.Generate(bookmarks, Build{}); err != nil {
 		t.Fatal(err)
 	}
 	changed := map[string]bool{}

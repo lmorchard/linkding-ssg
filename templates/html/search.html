@@ -3,6 +3,18 @@
 {{define "head"}}
 <link href="{{relURL "pagefind/pagefind-component-ui.css"}}" rel="stylesheet">
 <script src="{{relURL "pagefind/pagefind-component-ui.js"}}" type="module"></script>
+<script type="module">
+  // Widgets create their search instance when they enter the page, so the
+  // instance is configured first and the widgets are inserted after it.
+  window.PagefindComponents.configureInstance("default", {
+    bundlePath: {{relURL "pagefind/"}},
+    {{- if .MergeHistory}}
+    mergeIndex: [{ bundlePath: {{relURL "pagefind-history/"}} }],
+    {{- end}}
+  });
+  const ui = document.getElementById("search-ui");
+  ui.replaceWith(ui.content.cloneNode(true));
+</script>
 {{end}}
 
 {{define "content"}}
@@ -12,10 +24,11 @@
 </div>
 
 <div id="search-container" data-pagefind-ignore>
-  <pagefind-config bundle-path="{{relURL "pagefind/"}}"></pagefind-config>
-  <pagefind-input placeholder="Search bookmarks by title, note, or URL..." autofocus></pagefind-input>
-  <pagefind-summary default-message="Type keywords above to search your bookmarks archive."></pagefind-summary>
-  <pagefind-results hide-sub-results></pagefind-results>
-  <pagefind-keyboard-hints></pagefind-keyboard-hints>
+  <template id="search-ui">
+    <pagefind-input placeholder="Search bookmarks by title, note, or URL..." autofocus></pagefind-input>
+    <pagefind-summary default-message="Type keywords above to search your bookmarks archive."></pagefind-summary>
+    <pagefind-results hide-sub-results></pagefind-results>
+    <pagefind-keyboard-hints></pagefind-keyboard-hints>
+  </template>
 </div>
 {{end}}

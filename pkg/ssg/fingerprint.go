@@ -20,21 +20,32 @@ import (
 // the output directory so that deleting the output also forgets the build.
 const FingerprintFile = ".linkding-ssg-build"
 
-// Fingerprint hashes everything the generated site depends on: the bookmarks,
-// the options that shape the output, and the contents of the template, static
-// and pages override directories. Callers add inputs the generator cannot see,
-// such as the program itself and whether the site is indexed, as extra.
-//
-// Concurrency, the API token and the output directory are left out: none of
-// them changes what is written.
+// Fingerprint hashes everything the generated site depends on: the bookmarks
+// and SiteFingerprint.
 func (g *Generator) Fingerprint(bookmarks []linkding.Bookmark, extra ...string) (string, error) {
-	h := sha256.New()
-
+	site, err := g.SiteFingerprint(extra...)
+	if err != nil {
+		return "", err
+	}
 	marked, err := json.Marshal(bookmarks)
 	if err != nil {
 		return "", fmt.Errorf("encoding bookmarks: %w", err)
 	}
+	h := sha256.New()
 	writeField(h, "bookmarks", string(marked))
+	writeField(h, "site", site)
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// SiteFingerprint hashes what shapes every page apart from the bookmarks: the
+// options that shape the output, and the contents of the template, static and
+// pages override directories. Callers add inputs the generator cannot see,
+// such as the program itself and whether the site is indexed, as extra.
+//
+// Concurrency, the API token and the output directory are left out: none of
+// them changes what is written.
+func (g *Generator) SiteFingerprint(extra ...string) (string, error) {
+	h := sha256.New()
 	writeField(h, "base-url", g.opts.BaseURL)
 	writeField(h, "recent-limit", fmt.Sprint(g.opts.RecentLimit))
 	writeField(h, "rss-limit", fmt.Sprint(g.opts.RSSLimit))

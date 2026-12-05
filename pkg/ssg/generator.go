@@ -105,25 +105,49 @@ func NewGenerator(opts GeneratorOptions) (*Generator, error) {
 	}, nil
 }
 
-// Generate renders the full site into OutputDir.
-func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
+// Build says what one Generate call renders.
+type Build struct {
+	// Scope picks the permalinks, months and tags to render; the zero Scope
+	// renders every page. Home, archive, tag index, main feed, search, custom
+	// pages and static assets are always rendered.
+	Scope Scope
+
+	// MergeHistory makes the search page also query the pagefind-history
+	// bundle.
+	MergeHistory bool
+}
+
+// Rendered counts the scoped pages one build rendered.
+type Rendered struct {
+	Permalinks, Months, Tags int
+}
+
+// Generate renders the site into OutputDir, limited to what b selects.
+func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, error) {
 	start := time.Now()
 	g.written.Store(0)
 	g.unchanged.Store(0)
 
 	// Clean or ensure output directory exists
 	if err := os.MkdirAll(g.opts.OutputDir, 0755); err != nil {
-		return fmt.Errorf("creating output dir: %w", err)
+		return Rendered{}, fmt.Errorf("creating output dir: %w", err)
 	}
 
 	// 1. Copy static assets (CSS, JS, icons)
 	log.Printf("Copying static assets to %s/static...", g.opts.OutputDir)
 	if err := g.copyStaticAssets(); err != nil {
-		return fmt.Errorf("copying static assets: %w", err)
+		return Rendered{}, fmt.Errorf("copying static assets: %w", err)
 	}
 
-	// 1b. Sync bookmark preview images and favicons into OutputDir/static
-	if err := SyncAssets(context.Background(), bookmarks, SyncOptions{
+	// 2. Build indexed data structures
+	log.Printf("Indexing %d bookmarks across years, months, and tags...", len(bookmarks))
+	idx := BuildIndex(bookmarks, g.opts.RecentLimit)
+	log.Printf("Indexed %d years, %d months, and %d unique tags.", len(idx.Years), len(idx.Months), len(idx.Tags))
+	sel := b.Scope.Select(idx)
+
+	// 2b. Sync preview images and favicons for the selected bookmarks into
+	// OutputDir/static; a previous full build already synced the rest.
+	if err := SyncAssets(context.Background(), sel.Bookmarks, SyncOptions{
 		OutputDir:   g.opts.OutputDir,
 		AssetDirs:   g.opts.AssetDirs,
 		ApiToken:    g.opts.ApiToken,
@@ -132,18 +156,13 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
 		log.Printf("Warning: asset sync encountered errors: %v", err)
 	}
 
-	// 2. Build indexed data structures
-	log.Printf("Indexing %d bookmarks across years, months, and tags...", len(bookmarks))
-	idx := BuildIndex(bookmarks, g.opts.RecentLimit)
-	log.Printf("Indexed %d years, %d months, and %d unique tags.", len(idx.Years), len(idx.Months), len(idx.Tags))
-
 	// 3. Render Home / Recent Bookmarks (index.html)
 	log.Printf("Rendering recent bookmarks index (latest %d links)...", len(idx.Recent))
 	if err := g.renderFile("index.html", g.templates.IndexTemplate, map[string]any{
 		"Recent": idx.Recent,
 		"Total":  len(idx.AllBookmarks),
 	}); err != nil {
-		return fmt.Errorf("rendering index: %w", err)
+		return Rendered{}, fmt.Errorf("rendering index: %w", err)
 	}
 
 	// 4. Render Timeline Archive (archive/index.html)
@@ -151,17 +170,17 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
 	if err := g.renderFile(filepath.Join("archive", "index.html"), g.templates.ArchiveTemplate, map[string]any{
 		"Years": idx.Years,
 	}); err != nil {
-		return fmt.Errorf("rendering archive: %w", err)
+		return Rendered{}, fmt.Errorf("rendering archive: %w", err)
 	}
 
 	// 5. Render Month Archives (archive/YYYY/MM/index.html)
-	log.Printf("Rendering %d monthly archive pages...", len(idx.Months))
-	for _, m := range idx.Months {
+	log.Printf("Rendering %d monthly archive pages...", len(sel.Months))
+	for _, m := range sel.Months {
 		monthPath := filepath.Join("archive", fmt.Sprintf("%04d", m.Year), fmt.Sprintf("%02d", int(m.Month)), "index.html")
 		if err := g.renderFile(monthPath, g.templates.MonthTemplate, map[string]any{
 			"Month": m,
 		}); err != nil {
-			return fmt.Errorf("rendering month %s: %w", m.Key, err)
+			return Rendered{}, fmt.Errorf("rendering month %s: %w", m.Key, err)
 		}
 	}
 
@@ -170,12 +189,12 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
 	if err := g.renderFile(filepath.Join("tags", "index.html"), g.templates.TagsTemplate, map[string]any{
 		"Tags": idx.Tags,
 	}); err != nil {
-		return fmt.Errorf("rendering tags: %w", err)
+		return Rendered{}, fmt.Errorf("rendering tags: %w", err)
 	}
 
-	log.Printf("Rendering %d tag detail pages and RSS feeds (using %d workers)...", len(idx.Tags), g.opts.Concurrency)
-	if err := g.renderTagsParallel(idx.Tags); err != nil {
-		return fmt.Errorf("rendering tags parallel: %w", err)
+	log.Printf("Rendering %d tag detail pages and RSS feeds (using %d workers)...", len(sel.Tags), g.opts.Concurrency)
+	if err := g.renderTagsParallel(sel.Tags); err != nil {
+		return Rendered{}, fmt.Errorf("rendering tags parallel: %w", err)
 	}
 
 	// Overall Recent RSS feed (feed.xml)
@@ -185,24 +204,25 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
 	mainFeedLink := FullURL(g.opts.BaseURL, "/")
 	mainFeedDesc := "Recent bookmarks"
 	if err := g.writeRSS(mainFeedPath, mainFeedTitle, mainFeedLink, mainFeedDesc, idx.AllBookmarks); err != nil {
-		return fmt.Errorf("generating main RSS: %w", err)
+		return Rendered{}, fmt.Errorf("generating main RSS: %w", err)
 	}
 
 	// 8. Render Sharded Individual Bookmark Permalinks concurrently
-	totalBookmarks := len(idx.AllBookmarks)
-	log.Printf("Rendering %d individual sharded bookmark permalinks (using %d workers)...", totalBookmarks, g.opts.Concurrency)
-	if err := g.renderBookmarksParallel(idx.AllBookmarks); err != nil {
-		return fmt.Errorf("rendering bookmarks parallel: %w", err)
+	log.Printf("Rendering %d individual sharded bookmark permalinks (using %d workers)...", len(sel.Bookmarks), g.opts.Concurrency)
+	if err := g.renderBookmarksParallel(sel.Bookmarks); err != nil {
+		return Rendered{}, fmt.Errorf("rendering bookmarks parallel: %w", err)
 	}
 	log.Println("Rendering search page...")
-	if err := g.renderFile(filepath.Join("search", "index.html"), g.templates.SearchTemplate, map[string]any{}); err != nil {
-		return fmt.Errorf("rendering search page: %w", err)
+	if err := g.renderFile(filepath.Join("search", "index.html"), g.templates.SearchTemplate, map[string]any{
+		"MergeHistory": b.MergeHistory,
+	}); err != nil {
+		return Rendered{}, fmt.Errorf("rendering search page: %w", err)
 	}
 
 	// 10. Render Custom Markdown Pages (e.g. data/pages/about.md -> about/index.html)
 	customPages, err := LoadPages(g.opts.PagesDir)
 	if err != nil {
-		return fmt.Errorf("loading custom pages: %w", err)
+		return Rendered{}, fmt.Errorf("loading custom pages: %w", err)
 	}
 	if len(customPages) > 0 {
 		log.Printf("Rendering %d custom markdown page(s)...", len(customPages))
@@ -211,17 +231,40 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark) error {
 			if err := g.renderFile(pageRelPath, g.templates.PageTemplate, map[string]any{
 				"Page": page,
 			}); err != nil {
-				return fmt.Errorf("rendering custom page %s: %w", page.Slug, err)
+				return Rendered{}, fmt.Errorf("rendering custom page %s: %w", page.Slug, err)
 			}
 		}
 	}
 
 	elapsed := time.Since(start)
-	totalPages := 1 /*index*/ + 1 /*archive*/ + len(idx.Months) + 1 /*tags*/ + len(idx.Tags) + len(idx.AllBookmarks) + 1 /*search*/ + len(customPages)
+	totalPages := 1 /*index*/ + 1 /*archive*/ + len(sel.Months) + 1 /*tags*/ + len(sel.Tags) + len(sel.Bookmarks) + 1 /*search*/ + len(customPages)
 	log.Printf("Static generation finished in %v: rendered %d HTML pages into %s; %d files written, %d left unchanged.",
 		elapsed.Round(time.Millisecond), totalPages, g.opts.OutputDir, g.written.Load(), g.unchanged.Load())
-	return nil
+	return Rendered{Permalinks: len(sel.Bookmarks), Months: len(sel.Months), Tags: len(sel.Tags)}, nil
 }
+
+// SearchPages lists the pages pagefind indexes, as slash-separated paths under
+// the output directory: in recent, the permalinks of bookmarks s counts as
+// recent and the custom pages; in history, the other permalinks.
+func (g *Generator) SearchPages(bookmarks []linkding.Bookmark, s Scope) (recent, history []string, err error) {
+	for _, b := range bookmarks {
+		p := filepath.ToSlash(ShardedIDFilePath(b.ID))
+		if s.IsRecent(b) {
+			recent = append(recent, p)
+		} else {
+			history = append(history, p)
+		}
+	}
+	pages, err := LoadPages(g.opts.PagesDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("loading custom pages: %w", err)
+	}
+	for _, p := range pages {
+		recent = append(recent, p.Slug+"/index.html")
+	}
+	return recent, history, nil
+}
+
 func (g *Generator) renderFile(relPath string, tmpl *template.Template, data any) error {
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "base", data); err != nil {

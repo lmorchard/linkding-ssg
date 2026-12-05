@@ -9,8 +9,10 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lmorchard/linkding-ssg/pkg/config"
 	"github.com/lmorchard/linkding-ssg/pkg/linkding"
@@ -99,6 +101,7 @@ Environment Variables & .env Configuration:
   LINKDING_CONCURRENCY    Worker concurrency for site generation (default: CPU count)
   LINKDING_PAGEFIND_PATH  Custom path to pagefind binary (default: auto/embedded)
   LINKDING_AUTO_INDEX     Run Pagefind search indexing after build (true/false)
+  LINKDING_HISTORY_DAYS   Days an incremental build re-renders, from the last full build (default: 30; 0 = always full)
 `)
 }
 func getEnvOrDefault(key, fallback string) string {
@@ -225,7 +228,13 @@ func runBuild(args []string) error {
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	runIndexer := fs.Bool("index", getEnvBoolOrDefault("LINKDING_AUTO_INDEX", false), "Run Pagefind indexer automatically after build (or LINKDING_AUTO_INDEX env)")
 	skipUnchanged := fs.Bool("skip-unchanged", false, "Skip the build and index when nothing changed since the last complete build")
+	historyDays := fs.Int("history-days", getEnvIntOrDefault("LINKDING_HISTORY_DAYS", 30),
+		"Days of bookmarks an incremental build re-renders, counted back from the last full build; 0 renders everything every time (or LINKDING_HISTORY_DAYS env)")
+	fullBuild := fs.Bool("full-build", false, "Render every page and move the history boundary forward")
 	fs.Parse(args)
+	if *historyDays < 0 {
+		return fmt.Errorf("--history-days must be 0 or more, got %d", *historyDays)
+	}
 	snapshot, err := storage.LoadSnapshot(*input)
 	if err != nil {
 		return fmt.Errorf("loading snapshot: %w", err)
@@ -249,11 +258,22 @@ func runBuild(args []string) error {
 		return fmt.Errorf("initializing generator: %w", err)
 	}
 
-	fingerprint, err := generator.Fingerprint(snapshot.Bookmarks,
-		"program="+programDigest(),
+	extras := []string{
+		"program=" + programDigest(),
 		fmt.Sprintf("index=%t", *runIndexer),
-		"pagefind-path="+*pagefindPath,
-	)
+		"pagefind-path=" + *pagefindPath,
+	}
+	site, err := generator.SiteFingerprint(extras...)
+	if err != nil {
+		return fmt.Errorf("fingerprinting build inputs: %w", err)
+	}
+	last, haveLast := ssg.ReadHistory(*outputDir)
+	plan := decideBuild(time.Now(), *historyDays, *fullBuild, site, last, haveLast, snapshot.Bookmarks)
+
+	fingerprint, err := generator.Fingerprint(snapshot.Bookmarks, append(extras,
+		"kind="+string(plan.Kind),
+		"boundary="+plan.Split.Boundary.Format(time.RFC3339Nano),
+	)...)
 	if err != nil {
 		return fmt.Errorf("fingerprinting build inputs: %w", err)
 	}
@@ -264,27 +284,77 @@ func runBuild(args []string) error {
 	if err := ssg.ClearFingerprint(*outputDir); err != nil {
 		return fmt.Errorf("clearing build fingerprint: %w", err)
 	}
+	if plan.Kind != buildIncremental {
+		if err := ssg.ClearHistory(*outputDir); err != nil {
+			return fmt.Errorf("clearing history boundary: %w", err)
+		}
+	}
 
+	log.Printf("Build kind: %s (%s).", plan.Kind, plan.Reason)
+	if plan.Kind != buildSingle {
+		log.Printf("History boundary: %s.", plan.Split.Boundary.Format(time.RFC3339))
+	}
 	log.Printf("Generating static site into %s...", *outputDir)
-	if err := generator.Generate(snapshot.Bookmarks); err != nil {
+	rendered, err := generator.Generate(snapshot.Bookmarks, ssg.Build{Scope: plan.Render, MergeHistory: plan.HistoryPages > 0})
+	if err != nil {
 		return fmt.Errorf("generating site: %w", err)
 	}
-	log.Println("Static HTML site generation complete!")
+	log.Printf("Static HTML site generation complete: %d permalinks, %d month pages and %d tag pages rendered.",
+		rendered.Permalinks, rendered.Months, rendered.Tags)
 
 	if *runIndexer {
-		log.Println("Running Pagefind indexer...")
-		if err := pagefind.IndexSite(context.Background(), pagefind.IndexOptions{
-			SiteDir:      *outputDir,
-			PagefindPath: *pagefindPath,
-		}); err != nil {
-			return fmt.Errorf("indexing site: %w", err)
+		if err := indexSearch(generator, snapshot.Bookmarks, plan, *outputDir, *pagefindPath); err != nil {
+			return err
 		}
-		log.Println("Search indexing complete!")
 	}
 
+	if plan.Kind == buildFull {
+		if err := ssg.WriteHistory(*outputDir, ssg.History{
+			Boundary: plan.Split.Boundary,
+			MaxID:    plan.MaxID,
+			Days:     *historyDays,
+			Site:     site,
+
+			HistoryPages: plan.HistoryPages,
+		}); err != nil {
+			return fmt.Errorf("recording history boundary: %w", err)
+		}
+	}
 	if err := ssg.WriteFingerprint(*outputDir, fingerprint); err != nil {
 		return fmt.Errorf("recording build fingerprint: %w", err)
 	}
+	return nil
+}
+
+// indexSearch builds the search bundles the plan calls for: pagefind-history
+// on a full build that has history pages, and pagefind every time. Any other
+// build kind but incremental leaves no history bundle behind.
+func indexSearch(generator *ssg.Generator, bookmarks []linkding.Bookmark, plan buildPlan, outputDir, pagefindPath string) error {
+	ctx := context.Background()
+	recent, history, err := generator.SearchPages(bookmarks, plan.Split)
+	if err != nil {
+		return err
+	}
+	switch {
+	case plan.Kind == buildFull && len(history) > 0:
+		log.Printf("Indexing %d history pages into pagefind-history...", len(history))
+		if err := pagefind.IndexPages(ctx, pagefind.PagesOptions{
+			SiteDir: outputDir, Pages: history, Bundle: "pagefind-history", PagefindPath: pagefindPath,
+		}); err != nil {
+			return fmt.Errorf("indexing history: %w", err)
+		}
+	case plan.Kind != buildIncremental:
+		if err := os.RemoveAll(filepath.Join(outputDir, "pagefind-history")); err != nil {
+			return fmt.Errorf("removing the history index: %w", err)
+		}
+	}
+	log.Printf("Indexing %d recent pages into pagefind...", len(recent))
+	if err := pagefind.IndexPages(ctx, pagefind.PagesOptions{
+		SiteDir: outputDir, Pages: recent, Bundle: "pagefind", PagefindPath: pagefindPath,
+	}); err != nil {
+		return fmt.Errorf("indexing recent pages: %w", err)
+	}
+	log.Println("Search indexing complete!")
 	return nil
 }
 
@@ -313,6 +383,10 @@ func runIndex(args []string) error {
 	siteDir := fs.String("site-dir", getEnvOrDefault("LINKDING_OUTPUT_DIR", "dist"), "Directory of static site to index (or LINKDING_OUTPUT_DIR env)")
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	fs.Parse(args)
+	if _, split := ssg.ReadHistory(*siteDir); split {
+		return fmt.Errorf("%s has a history boundary, so its search is split into pagefind/ and pagefind-history/; "+
+			"run build --index (add --full-build to rebuild both) instead of index", *siteDir)
+	}
 	log.Printf("Indexing static site in %s using Pagefind...", *siteDir)
 	if err := pagefind.IndexSite(context.Background(), pagefind.IndexOptions{
 		SiteDir:      *siteDir,
@@ -349,6 +423,9 @@ func runSync(args []string) error {
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	skipIndex := fs.Bool("skip-index", false, "Skip Pagefind search indexing step")
 	force := fs.Bool("force", false, "Rebuild and reindex even when nothing changed since the last complete build")
+	historyDays := fs.Int("history-days", getEnvIntOrDefault("LINKDING_HISTORY_DAYS", 30),
+		"Days of bookmarks an incremental build re-renders, counted back from the last full build; 0 renders everything every time (or LINKDING_HISTORY_DAYS env)")
+	fullBuild := fs.Bool("full-build", false, "Render every page and move the history boundary forward")
 	fs.Parse(args)
 
 	backupArgs := []string{"--url", *apiURL, "--token", *token, "--output", *dataSnapshot}
@@ -365,6 +442,10 @@ func runSync(args []string) error {
 		fmt.Sprintf("--rss-limit=%d", *rssLimit),
 		fmt.Sprintf("--site-title=%s", *siteTitle),
 		fmt.Sprintf("--concurrency=%d", *concurrency),
+		fmt.Sprintf("--history-days=%d", *historyDays),
+	}
+	if *fullBuild {
+		buildArgs = append(buildArgs, "--full-build")
 	}
 	if *pagesDir != "" {
 		buildArgs = append(buildArgs, "--pages-dir", *pagesDir)
