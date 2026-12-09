@@ -212,3 +212,21 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--history-days` | `LINKDING_HISTORY_DAYS` | `30` | Days of bookmarks an incremental build re-renders, from the last full build; `0` renders everything every time |
 | `--full-build` | — | `false` | Render every page and move the history boundary forward |
 | `--addr` | `LINKDING_SERVE_ADDR` | `:8080` | Address for `serve` preview |
+
+---
+
+## Container Usage (One-Shot)
+
+The container image runs `sync` (`backup` → `build` → `index`) once and exits, using `/data` for `bookmarks.json` (plus optional `pages/`, `templates/`, `static/`) and `/out` for the generated static site:
+
+```bash
+docker build -t linkding-ssg .
+docker run --rm \
+  -e LINKDING_URL=http://linkding:9090 \
+  -e LINKDING_TOKEN=... \
+  -v /path/to/data:/data \
+  -v /path/to/out:/out \
+  linkding-ssg
+```
+
+For standalone scheduled use outside an orchestrator, drive the one-shot container from host cron (e.g. `25 */2 * * * docker run --rm ... linkding-ssg`).

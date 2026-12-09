@@ -1,0 +1,7 @@
+.git
+.env
+linkding-ssg
+linkding-ssg-*
+data/
+dist/
+test_*
