@@ -211,6 +211,7 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--index` | `LINKDING_AUTO_INDEX` | `false` | Run Pagefind indexer after build |
 | `--history-days` | `LINKDING_HISTORY_DAYS` | `30` | Days of bookmarks an incremental build re-renders, from the last full build; `0` renders everything every time |
 | `--full-build` | — | `false` | Render every page and move the history boundary forward |
+| `--shared-only` | `LINKDING_SHARED_ONLY` | `false` | Only render bookmarks marked as `shared` in Linkding |
 | `--addr` | `LINKDING_SERVE_ADDR` | `:8080` | Address for `serve` preview |
 
 ---

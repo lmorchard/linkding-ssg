@@ -335,3 +335,107 @@ func TestRunIndex_RefusesASplitSite(t *testing.T) {
 		t.Fatalf("index on a single-index site: %v", err)
 	}
 }
+
+func TestRunBuild_SharedOnly(t *testing.T) {
+	t.Chdir(t.TempDir())
+	snapshot := filepath.Join("data", "bookmarks.json")
+	now := time.Now().UTC()
+	bookmarks := []linkding.Bookmark{
+		{
+			ID:          1,
+			URL:         "https://public.example/",
+			Title:       "Public Link",
+			TagNames:    []string{"public-tag"},
+			Shared:      true,
+			DateCreated: now.AddDate(0, 0, -1),
+		},
+		{
+			ID:          2,
+			URL:         "https://private.example/",
+			Title:       "Private Link",
+			TagNames:    []string{"private-tag"},
+			Shared:      false,
+			DateCreated: now,
+		},
+	}
+	saveSnapshot(t, snapshot, bookmarks)
+
+	if err := runBuild([]string{
+		"--input", snapshot,
+		"--output-dir", "dist",
+		"--history-days", "30",
+		"--index",
+		"--shared-only",
+	}); err != nil {
+		t.Fatalf("shared-only build: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join("dist", "b", "000", "1", "index.html")); err != nil {
+		t.Errorf("shared bookmark permalink missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join("dist", "b", "000", "2", "index.html")); err == nil {
+		t.Error("unshared bookmark permalink was rendered")
+	}
+	if _, err := os.Stat(filepath.Join("dist", "tags", "private-tag", "index.html")); err == nil {
+		t.Error("unshared-only tag page was rendered")
+	}
+
+	indexHTML, err := os.ReadFile(filepath.Join("dist", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(indexHTML), "Public Link") {
+		t.Error("index.html missing shared bookmark")
+	}
+	if strings.Contains(string(indexHTML), "Private Link") {
+		t.Error("index.html contains unshared bookmark")
+	}
+
+	feedXML, err := os.ReadFile(filepath.Join("dist", "feed.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(feedXML), "Private Link") {
+		t.Error("feed.xml contains unshared bookmark")
+	}
+
+	if got, want := fragmentURLs(t, filepath.Join("dist", "pagefind")), []string{"/b/000/1/"}; !slices.Equal(got, want) {
+		t.Errorf("pagefind URLs = %v, want %v", got, want)
+	}
+
+	// Toggling shared-only off (via env or flag) changes the site fingerprint,
+	// forcing a rebuild even with --skip-unchanged.
+	t.Setenv("LINKDING_SHARED_ONLY", "false")
+	if err := runBuild([]string{
+		"--input", snapshot,
+		"--output-dir", "dist",
+		"--history-days", "30",
+		"--skip-unchanged",
+	}); err != nil {
+		t.Fatalf("unfiltered rebuild: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join("dist", "b", "000", "2", "index.html")); err != nil {
+		t.Errorf("unfiltered rebuild did not render bookmark 2: %v", err)
+	}
+
+	// Enabling via LINKDING_SHARED_ONLY=true triggers a rebuild too.
+	t.Setenv("LINKDING_SHARED_ONLY", "true")
+	if err := os.Remove(filepath.Join("dist", "index.html")); err != nil {
+		t.Fatal(err)
+	}
+	if err := runBuild([]string{
+		"--input", snapshot,
+		"--output-dir", "dist",
+		"--history-days", "30",
+		"--skip-unchanged",
+	}); err != nil {
+		t.Fatalf("env shared-only rebuild: %v", err)
+	}
+	filteredIndex, err := os.ReadFile(filepath.Join("dist", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(filteredIndex), "Private Link") {
+		t.Error("LINKDING_SHARED_ONLY=true did not filter index.html")
+	}
+}

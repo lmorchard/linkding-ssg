@@ -102,6 +102,7 @@ Environment Variables & .env Configuration:
   LINKDING_PAGEFIND_PATH  Custom path to pagefind binary (default: auto/embedded)
   LINKDING_AUTO_INDEX     Run Pagefind search indexing after build (true/false)
   LINKDING_HISTORY_DAYS   Days an incremental build re-renders, from the last full build (default: 30; 0 = always full)
+  LINKDING_SHARED_ONLY    Only render bookmarks marked as shared (true/false)
 `)
 }
 func getEnvOrDefault(key, fallback string) string {
@@ -231,6 +232,7 @@ func runBuild(args []string) error {
 	historyDays := fs.Int("history-days", getEnvIntOrDefault("LINKDING_HISTORY_DAYS", 30),
 		"Days of bookmarks an incremental build re-renders, counted back from the last full build; 0 renders everything every time (or LINKDING_HISTORY_DAYS env)")
 	fullBuild := fs.Bool("full-build", false, "Render every page and move the history boundary forward")
+	sharedOnly := fs.Bool("shared-only", getEnvBoolOrDefault("LINKDING_SHARED_ONLY", false), "Only render bookmarks marked as shared (or LINKDING_SHARED_ONLY env)")
 	fs.Parse(args)
 	if *historyDays < 0 {
 		return fmt.Errorf("--history-days must be 0 or more, got %d", *historyDays)
@@ -240,6 +242,12 @@ func runBuild(args []string) error {
 		return fmt.Errorf("loading snapshot: %w", err)
 	}
 	log.Printf("Loaded %d bookmarks (exported at %s)", len(snapshot.Bookmarks), snapshot.ExportedAt.Format("2006-01-02 15:04:05"))
+
+	bookmarks := snapshot.Bookmarks
+	if *sharedOnly {
+		bookmarks = filterShared(bookmarks)
+		log.Printf("Filtered to %d shared bookmarks (excluded %d unshared).", len(bookmarks), len(snapshot.Bookmarks)-len(bookmarks))
+	}
 
 	generator, err := ssg.NewGenerator(ssg.GeneratorOptions{
 		OutputDir:    *outputDir,
@@ -262,15 +270,16 @@ func runBuild(args []string) error {
 		"program=" + programDigest(),
 		fmt.Sprintf("index=%t", *runIndexer),
 		"pagefind-path=" + *pagefindPath,
+		fmt.Sprintf("shared-only=%t", *sharedOnly),
 	}
 	site, err := generator.SiteFingerprint(extras...)
 	if err != nil {
 		return fmt.Errorf("fingerprinting build inputs: %w", err)
 	}
 	last, haveLast := ssg.ReadHistory(*outputDir)
-	plan := decideBuild(time.Now(), *historyDays, *fullBuild, site, last, haveLast, snapshot.Bookmarks)
+	plan := decideBuild(time.Now(), *historyDays, *fullBuild, site, last, haveLast, bookmarks)
 
-	fingerprint, err := generator.Fingerprint(snapshot.Bookmarks, append(extras,
+	fingerprint, err := generator.Fingerprint(bookmarks, append(extras,
 		"kind="+string(plan.Kind),
 		"boundary="+plan.Split.Boundary.Format(time.RFC3339Nano),
 	)...)
@@ -295,7 +304,7 @@ func runBuild(args []string) error {
 		log.Printf("History boundary: %s.", plan.Split.Boundary.Format(time.RFC3339))
 	}
 	log.Printf("Generating static site into %s...", *outputDir)
-	rendered, err := generator.Generate(snapshot.Bookmarks, ssg.Build{Scope: plan.Render, MergeHistory: plan.HistoryPages > 0})
+	rendered, err := generator.Generate(bookmarks, ssg.Build{Scope: plan.Render, MergeHistory: plan.HistoryPages > 0})
 	if err != nil {
 		return fmt.Errorf("generating site: %w", err)
 	}
@@ -303,7 +312,7 @@ func runBuild(args []string) error {
 		rendered.Permalinks, rendered.Months, rendered.Tags)
 
 	if *runIndexer {
-		if err := indexSearch(generator, snapshot.Bookmarks, plan, *outputDir, *pagefindPath); err != nil {
+		if err := indexSearch(generator, bookmarks, plan, *outputDir, *pagefindPath); err != nil {
 			return err
 		}
 	}
@@ -426,6 +435,7 @@ func runSync(args []string) error {
 	historyDays := fs.Int("history-days", getEnvIntOrDefault("LINKDING_HISTORY_DAYS", 30),
 		"Days of bookmarks an incremental build re-renders, counted back from the last full build; 0 renders everything every time (or LINKDING_HISTORY_DAYS env)")
 	fullBuild := fs.Bool("full-build", false, "Render every page and move the history boundary forward")
+	sharedOnly := fs.Bool("shared-only", getEnvBoolOrDefault("LINKDING_SHARED_ONLY", false), "Only render bookmarks marked as shared (or LINKDING_SHARED_ONLY env)")
 	fs.Parse(args)
 
 	backupArgs := []string{"--url", *apiURL, "--token", *token, "--output", *dataSnapshot}
@@ -443,6 +453,7 @@ func runSync(args []string) error {
 		fmt.Sprintf("--site-title=%s", *siteTitle),
 		fmt.Sprintf("--concurrency=%d", *concurrency),
 		fmt.Sprintf("--history-days=%d", *historyDays),
+		fmt.Sprintf("--shared-only=%t", *sharedOnly),
 	}
 	if *fullBuild {
 		buildArgs = append(buildArgs, "--full-build")
@@ -497,4 +508,14 @@ func parseCommaDirs(s string) []string {
 		}
 	}
 	return res
+}
+
+func filterShared(bookmarks []linkding.Bookmark) []linkding.Bookmark {
+	filtered := make([]linkding.Bookmark, 0, len(bookmarks))
+	for _, b := range bookmarks {
+		if b.Shared {
+			filtered = append(filtered, b)
+		}
+	}
+	return filtered
 }
