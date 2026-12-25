@@ -79,6 +79,19 @@
   display: block;
 }
 
+@media (max-width: 640px) {
+  .bookmark-content-row {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .bookmark-thumbnail {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+}
+
 .bookmark-details {
   flex: 1;
   min-width: 0;
