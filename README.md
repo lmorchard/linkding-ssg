@@ -57,6 +57,12 @@ To force a full sync of all bookmarks:
 ```bash
 ./linkding-ssg backup --full
 ```
+
+Incremental backup only adds and updates bookmarks. It does not notice bookmarks
+deleted in Linkding, so those entries stay in the snapshot and in the built
+site. Run `backup --full` (or `sync --full`) to fetch the complete collection
+and prune them.
+
 ### 2. Build the Static Site
 
 Generate HTML into `dist/` directly from the local JSON file (no network calls):
