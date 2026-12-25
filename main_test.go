@@ -5,6 +5,8 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,7 +29,7 @@ func TestRunBuild_SkipUnchanged(t *testing.T) {
 		TagNames:    []string{"dev"},
 		DateCreated: time.Date(2025, 4, 15, 14, 0, 0, 0, time.UTC),
 	}}
-	if err := storage.SaveSnapshot(snapshot, "http://linkding.test", bookmarks); err != nil {
+	if err := storage.SaveSnapshot(snapshot, "http://linkding.test", false, bookmarks); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"--input", snapshot, "--output-dir", "dist", "--skip-unchanged"}
@@ -43,7 +45,7 @@ func TestRunBuild_SkipUnchanged(t *testing.T) {
 	modTime := func() time.Time { return fileModTime(t, index) }
 
 	// A fresh snapshot of the same bookmarks differs only in exported_at.
-	if err := storage.SaveSnapshot(snapshot, "http://linkding.test", bookmarks); err != nil {
+	if err := storage.SaveSnapshot(snapshot, "http://linkding.test", false, bookmarks); err != nil {
 		t.Fatal(err)
 	}
 	if err := runBuild(args); err != nil {
@@ -54,7 +56,7 @@ func TestRunBuild_SkipUnchanged(t *testing.T) {
 	}
 
 	bookmarks[0].Title = "Edited"
-	if err := storage.SaveSnapshot(snapshot, "http://linkding.test", bookmarks); err != nil {
+	if err := storage.SaveSnapshot(snapshot, "http://linkding.test", false, bookmarks); err != nil {
 		t.Fatal(err)
 	}
 	if err := runBuild(args); err != nil {
@@ -88,7 +90,7 @@ func fileModTime(t *testing.T, path string) time.Time {
 
 func saveSnapshot(t *testing.T, path string, bookmarks []linkding.Bookmark) {
 	t.Helper()
-	if err := storage.SaveSnapshot(path, "http://linkding.test", bookmarks); err != nil {
+	if err := storage.SaveSnapshot(path, "http://linkding.test", false, bookmarks); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -333,6 +335,61 @@ func TestRunIndex_RefusesASplitSite(t *testing.T) {
 	}
 	if err := runIndex([]string{"--site-dir", "dist"}); err != nil {
 		t.Fatalf("index on a single-index site: %v", err)
+	}
+}
+
+func TestRunBackup_SharedOnlyModeSwitchForcesFullFetch(t *testing.T) {
+	t.Chdir(t.TempDir())
+	now := time.Now().UTC()
+	all := []linkding.Bookmark{
+		{ID: 1, URL: "https://public.example/", Title: "Public", Shared: true, DateCreated: now},
+		{ID: 2, URL: "https://private.example/", Title: "Private", DateCreated: now},
+	}
+	// The server ignores the undocumented shared filter, so the client has to
+	// filter locally.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewEncoder(w).Encode(linkding.BookmarkListResponse{Count: len(all), Results: all}); err != nil {
+			t.Errorf("encoding response: %v", err)
+		}
+	}))
+	defer server.Close()
+
+	snapshot := filepath.Join("data", "bookmarks.json")
+	if err := storage.SaveSnapshot(snapshot, server.URL, true, all[:1]); err != nil {
+		t.Fatal(err)
+	}
+	backup := func(sharedOnly bool) linkding.Snapshot {
+		t.Helper()
+		args := []string{"--url", server.URL, "--token", "secret", "--output", snapshot}
+		if sharedOnly {
+			args = append(args, "--shared-only")
+		}
+		if err := runBackup(args); err != nil {
+			t.Fatalf("backup (shared-only=%t): %v", sharedOnly, err)
+		}
+		loaded, err := storage.LoadSnapshot(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *loaded
+	}
+
+	// An incremental run would stop at the known shared bookmark 1, so fetching
+	// the unshared bookmark proves the mode switch forced a full fetch.
+	full := backup(false)
+	if full.SharedOnly {
+		t.Error("snapshot did not record that it holds every bookmark")
+	}
+	if len(full.Bookmarks) != len(all) {
+		t.Errorf("expected %d bookmarks after switching modes, got %d", len(all), len(full.Bookmarks))
+	}
+
+	shared := backup(true)
+	if !shared.SharedOnly {
+		t.Error("snapshot did not record shared-only mode")
+	}
+	if len(shared.Bookmarks) != 1 || shared.Bookmarks[0].ID != 1 {
+		t.Errorf("expected only the shared bookmark, got %+v", shared.Bookmarks)
 	}
 }
 
