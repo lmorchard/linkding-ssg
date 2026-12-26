@@ -61,7 +61,7 @@ type NavPage struct {
 	Path  string
 }
 
-func funcMap(baseURL string, siteTitle string) template.FuncMap {
+func funcMap(baseURL string, siteTitle string, snapshotPath func(int64) string) template.FuncMap {
 	if siteTitle == "" {
 		siteTitle = "Bookmarks"
 	}
@@ -139,12 +139,24 @@ func funcMap(baseURL string, siteTitle string) template.FuncMap {
 		"titleOrURL": func(b linkding.Bookmark) string {
 			return b.DisplayTitle()
 		},
+		"snapshotURL": func(id int64) string {
+			if snapshotPath == nil {
+				return ""
+			}
+			rel := snapshotPath(id)
+			if rel == "" {
+				return ""
+			}
+			return relURL(rel)
+		},
 		"renderMarkdown": renderNotesMarkdown,
 	}
 }
 
 // LoadTemplates loads templates from overrideDir if provided/existing, or embedded FS.
-func LoadTemplates(overrideDir string, baseURL string, siteTitle string, pages []NavPage) (*TemplateSet, error) {
+// snapshotPath resolves a bookmark ID to the site-relative path of its downloaded
+// archived snapshot, or "" when there is none; templates reach it as snapshotURL.
+func LoadTemplates(overrideDir string, baseURL string, siteTitle string, pages []NavPage, snapshotPath func(int64) string) (*TemplateSet, error) {
 	useDisk := false
 	if overrideDir != "" {
 		if stat, err := os.Stat(overrideDir); err == nil && stat.IsDir() {
@@ -164,7 +176,7 @@ func LoadTemplates(overrideDir string, baseURL string, siteTitle string, pages [
 	}
 
 	parseOne := func(name string, files ...string) (*template.Template, error) {
-		funcs := funcMap(baseURL, siteTitle)
+		funcs := funcMap(baseURL, siteTitle, snapshotPath)
 		funcs["sitePages"] = func() []NavPage {
 			return pages
 		}

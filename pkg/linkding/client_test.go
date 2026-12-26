@@ -1,6 +1,7 @@
 package linkding
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -230,5 +231,87 @@ func TestClient_FetchBookmarksIncremental(t *testing.T) {
 	}
 	if results[9].ID != 91 {
 		t.Errorf("expected 10th item to be ID 91, got %d", results[9].ID)
+	}
+}
+
+func TestClient_ListBookmarkAssets(t *testing.T) {
+	now := time.Now().UTC()
+	all := make([]BookmarkAsset, 101)
+	for i := range all {
+		all[i] = BookmarkAsset{
+			ID:          int64(i + 1),
+			Bookmark:    7,
+			DateCreated: now,
+			AssetType:   AssetTypeSnapshot,
+			ContentType: ContentTypeHTML,
+			Status:      AssetStatusComplete,
+		}
+	}
+
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Token secret" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path != "/api/bookmarks/7/assets/" {
+			http.Error(w, "Not found", http.StatusNotFound)
+			return
+		}
+		requests++
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		end := min(offset+limit, len(all))
+		page := BookmarkAssetListResponse{Count: len(all), Results: all[offset:end]}
+		if end < len(all) {
+			next := "http://example.com/next"
+			page.Next = &next
+		}
+		_ = json.NewEncoder(w).Encode(page)
+	}))
+	defer server.Close()
+
+	client, err := NewClient(ClientOptions{BaseURL: server.URL, Token: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assets, err := client.ListBookmarkAssets(context.Background(), 7)
+	if err != nil {
+		t.Fatalf("ListBookmarkAssets failed: %v", err)
+	}
+	if len(assets) != len(all) {
+		t.Errorf("expected %d assets across both pages, got %d", len(all), len(assets))
+	}
+	if requests != 2 {
+		t.Errorf("expected 2 paginated requests, got %d", requests)
+	}
+}
+
+func TestClient_DownloadBookmarkAsset(t *testing.T) {
+	const body = "<html>archived snapshot</html>"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Token secret" {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path != "/api/bookmarks/7/assets/11/download" {
+			http.Error(w, "Not found", http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(ClientOptions{BaseURL: server.URL, Token: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	n, err := client.DownloadBookmarkAsset(context.Background(), 7, 11, &buf)
+	if err != nil {
+		t.Fatalf("DownloadBookmarkAsset failed: %v", err)
+	}
+	if n != int64(len(body)) || buf.String() != body {
+		t.Errorf("expected the asset body streamed through, got %d bytes %q", n, buf.String())
 	}
 }

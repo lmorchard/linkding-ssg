@@ -89,6 +89,37 @@ type BookmarkListResponse struct {
 	Results  []Bookmark `json:"results"`
 }
 
+// BookmarkAsset is one archived file linkding stores for a bookmark: a SingleFile
+// HTML snapshot, a PDF snapshot, or a user upload.
+type BookmarkAsset struct {
+	ID          int64     `json:"id"`
+	Bookmark    int64     `json:"bookmark"`
+	DateCreated time.Time `json:"date_created"`
+	FileSize    *int64    `json:"file_size"`
+	AssetType   string    `json:"asset_type"`
+	ContentType string    `json:"content_type"`
+	DisplayName string    `json:"display_name"`
+	Status      string    `json:"status"`
+}
+
+// Values of BookmarkAsset.AssetType, .ContentType and .Status.
+const (
+	AssetTypeSnapshot   = "snapshot"
+	AssetStatusComplete = "complete"
+	ContentTypeHTML     = "text/html"
+	ContentTypePDF      = "application/pdf"
+	assetListPageSize   = 100
+)
+
+// BookmarkAssetListResponse is the paginated response envelope from
+// GET /api/bookmarks/{id}/assets/.
+type BookmarkAssetListResponse struct {
+	Count    int             `json:"count"`
+	Next     *string         `json:"next"`
+	Previous *string         `json:"previous"`
+	Results  []BookmarkAsset `json:"results"`
+}
+
 // Snapshot represents our local backup envelope preserving all bookmarks and metadata.
 type Snapshot struct {
 	ExportedAt time.Time  `json:"exported_at"`
@@ -149,6 +180,46 @@ type ListOptions struct {
 	SharedOnly bool
 }
 
+// get performs an authenticated GET, retrying transient 5xx and network errors.
+// A 5xx that outlives the retries is returned to the caller, which decides how to
+// report it; the caller always closes the returned body.
+func (c *Client) get(ctx context.Context, reqURL *url.URL, accept string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("creating request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Token "+c.token)
+	req.Header.Set("Accept", accept)
+	req.Header.Set("User-Agent", "linkding-ssg/1.0")
+
+	var resp *http.Response
+	var reqErr error
+	backoffs := []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond, 3000 * time.Millisecond}
+
+	for attempt := 0; attempt <= len(backoffs); attempt++ {
+		resp, reqErr = c.httpClient.Do(req)
+		if reqErr == nil && resp.StatusCode < 500 {
+			return resp, nil
+		}
+		if resp != nil {
+			resp.Body.Close()
+		}
+		if attempt < len(backoffs) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(backoffs[attempt]):
+			}
+		}
+	}
+
+	if reqErr != nil {
+		return nil, fmt.Errorf("performing request: %w", reqErr)
+	}
+	return resp, nil
+}
+
 // GetBookmarks fetches a single page of bookmarks.
 func (c *Client) GetBookmarks(ctx context.Context, opts ListOptions) (*BookmarkListResponse, error) {
 	relPath := "/api/bookmarks/"
@@ -174,36 +245,9 @@ func (c *Client) GetBookmarks(ctx context.Context, opts ListOptions) (*BookmarkL
 	}
 	reqURL.RawQuery = query.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
+	resp, err := c.get(ctx, reqURL, "application/json")
 	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", err)
-	}
-
-	req.Header.Set("Authorization", "Token "+c.token)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "linkding-ssg/1.0")
-
-	// Retry on transient 5xx or network errors up to 3 times
-	var resp *http.Response
-	var reqErr error
-	backoffs := []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond, 3000 * time.Millisecond}
-
-	for attempt := 0; attempt <= len(backoffs); attempt++ {
-		resp, reqErr = c.httpClient.Do(req)
-		if reqErr == nil && resp.StatusCode < 500 {
-			break
-		}
-		if attempt < len(backoffs) {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(backoffs[attempt]):
-			}
-		}
-	}
-
-	if reqErr != nil {
-		return nil, fmt.Errorf("performing request: %w", reqErr)
+		return nil, err
 	}
 	defer resp.Body.Close()
 
@@ -284,4 +328,71 @@ func (c *Client) FetchBookmarksIncremental(ctx context.Context, pageSize int, sh
 	}
 
 	return all, nil
+}
+
+// ListBookmarkAssets returns every asset linkding stores for a bookmark, following
+// pagination.
+func (c *Client) ListBookmarkAssets(ctx context.Context, bookmarkID int64) ([]BookmarkAsset, error) {
+	var all []BookmarkAsset
+	for offset := 0; ; offset += assetListPageSize {
+		reqURL, err := c.baseURL.Parse(fmt.Sprintf("api/bookmarks/%d/assets/", bookmarkID))
+		if err != nil {
+			return nil, fmt.Errorf("parsing relative path: %w", err)
+		}
+		query := reqURL.Query()
+		query.Set("limit", strconv.Itoa(assetListPageSize))
+		if offset > 0 {
+			query.Set("offset", strconv.Itoa(offset))
+		}
+		reqURL.RawQuery = query.Encode()
+
+		resp, err := c.get(ctx, reqURL, "application/json")
+		if err != nil {
+			return nil, err
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			bodySnippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			resp.Body.Close()
+			return nil, fmt.Errorf("linkding assets API returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(bodySnippet)))
+		}
+
+		var page BookmarkAssetListResponse
+		err = json.NewDecoder(resp.Body).Decode(&page)
+		resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("decoding assets response: %w", err)
+		}
+
+		all = append(all, page.Results...)
+		if len(page.Results) < assetListPageSize || page.Next == nil || *page.Next == "" {
+			return all, nil
+		}
+	}
+}
+
+// DownloadBookmarkAsset streams one bookmark asset into w and returns the number
+// of bytes written.
+func (c *Client) DownloadBookmarkAsset(ctx context.Context, bookmarkID, assetID int64, w io.Writer) (int64, error) {
+	reqURL, err := c.baseURL.Parse(fmt.Sprintf("api/bookmarks/%d/assets/%d/download", bookmarkID, assetID))
+	if err != nil {
+		return 0, fmt.Errorf("parsing relative path: %w", err)
+	}
+
+	resp, err := c.get(ctx, reqURL, "*/*")
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodySnippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return 0, fmt.Errorf("asset download returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(bodySnippet)))
+	}
+
+	n, err := io.Copy(w, resp.Body)
+	if err != nil {
+		return n, fmt.Errorf("copying asset: %w", err)
+	}
+	return n, nil
 }

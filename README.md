@@ -92,6 +92,21 @@ To automatically run Pagefind search indexing after generating HTML:
 ```bash
 ./linkding-ssg build --input data/bookmarks.json --output-dir dist --index
 ```
+
+To bundle Linkding's archived snapshots (SingleFile HTML or PDF) so bookmark
+pages link to a local copy next to the Internet Archive link:
+```bash
+./linkding-ssg build --input data/bookmarks.json --token "$LINKDING_TOKEN" --download-assets
+```
+
+Snapshots are fetched from the server recorded in the snapshot's `server_url`,
+stored under `dist/static/snapshots/`, and reused on later builds when they are
+already present. The step is opt-in because archives run to gigabytes: each
+archived bookmark is one API probe, and a first build downloads every snapshot
+the site has not seen yet. If you ejected templates earlier, the link appears
+only after refreshing `data/templates/bookmark_card.html` and
+`data/templates/bookmark.html` from a fresh `eject`.
+
 ### 3. Search Indexing Only
 
 If you regenerated or edited files and only need to re-index:
@@ -225,6 +240,7 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--static-dir` | `LINKDING_STATIC_DIR` | `data/static` (or embedded) | Path to custom static assets |
 | `--pages-dir` | `LINKDING_PAGES_DIR` | `data/pages` | Custom markdown pages directory |
 | `--asset-dirs` | `LINKDING_ASSET_DIRS` | `""` | Comma-separated paths to local favicons/previews |
+| `--download-assets` | `LINKDING_DOWNLOAD_ASSETS` | `false` | Download archived bookmark snapshots (SingleFile/PDF) into the site (`build`, `sync`) |
 | `--concurrency` | `LINKDING_CONCURRENCY` | System CPU count | Number of parallel worker goroutines |
 | `--pagefind-path` | `LINKDING_PAGEFIND_PATH` | Embedded standalone binary | Path to pagefind executable |
 | `--index` | `LINKDING_AUTO_INDEX` | `false` | Run Pagefind indexer after build |
