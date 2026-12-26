@@ -19,12 +19,15 @@ jobs:
           - os: ubuntu-latest
             goos: linux
             goarch: arm64
-          # Pinned: macos-latest pool starved for 15m and GitHub cancelled
-          # both darwin jobs before a runner was ever assigned (run 51867662401).
-          - os: macos-14
+          # Cross-compiled: the darwin binaries are pure Go with a
+          # GOOS/GOARCH-selected embedded pagefind, so they need no macOS
+          # runner. macos-latest once left both darwin jobs queued 15m and
+          # cancelled them without a runner (run 51867662401) and macos-14 is
+          # not provisioned for this account.
+          - os: ubuntu-latest
             goos: darwin
             goarch: arm64
-          - os: macos-14
+          - os: ubuntu-latest
             goos: darwin
             goarch: amd64
     runs-on: ${{ matrix.os }}
@@ -43,6 +46,7 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
         run: |
           VERSION="rolling-${GITHUB_SHA:0:7}"
           COMMIT="${GITHUB_SHA:0:7}"

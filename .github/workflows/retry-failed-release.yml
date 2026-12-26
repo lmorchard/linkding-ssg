@@ -4,6 +4,10 @@ name: Retry Failed Release
 # it a runner (run 51867662401: both darwin builds queued 15m, then cancelled
 # with runner_name ""). Only a whole-run rerun recovers from that, so do it
 # automatically, up to three attempts.
+#
+# A run whose only failures are cancelled jobs concludes 'cancelled' rather than
+# 'failure' (run 51912281618), so both count. Nothing here cancels runs on
+# purpose: the workflows define no concurrency group.
 on:
   workflow_run:
     workflows: ["Release", "Rolling Release"]
@@ -16,7 +20,7 @@ permissions:
 jobs:
   rerun:
     if: >
-      github.event.workflow_run.conclusion == 'failure' &&
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
       github.event.workflow_run.run_attempt < 3
     runs-on: ubuntu-latest
     steps:
