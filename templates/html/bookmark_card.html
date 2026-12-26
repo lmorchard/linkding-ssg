@@ -35,6 +35,9 @@
     {{end}}
 
     <div class="bookmark-actions">
+      {{with snapshotURL .ID}}
+      <a href="{{.}}" title="Archived snapshot stored with this site">snapshot</a>
+      {{end}}
       {{if .WebArchiveSnapshotURL}}
       <a href="{{.WebArchiveSnapshotURL}}" target="_blank" rel="noopener" title="Internet Archive Snapshot">archive.org</a>
       {{end}}

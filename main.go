@@ -103,6 +103,7 @@ Environment Variables & .env Configuration:
   LINKDING_AUTO_INDEX     Run Pagefind search indexing after build (true/false)
   LINKDING_HISTORY_DAYS   Days an incremental build re-renders, from the last full build (default: 30; 0 = always full)
   LINKDING_SHARED_ONLY    Only back up and render bookmarks marked as shared (true/false)
+  LINKDING_DOWNLOAD_ASSETS Download archived bookmark snapshots into the site (true/false)
 `)
 }
 func getEnvOrDefault(key, fallback string) string {
@@ -238,6 +239,7 @@ func runBuild(args []string) error {
 	concurrency := fs.Int("concurrency", getEnvIntOrDefault("LINKDING_CONCURRENCY", 0), "Number of parallel workers (default CPU count, or LINKDING_CONCURRENCY env)")
 	assetDirsStr := fs.String("asset-dirs", getEnvOrDefault("LINKDING_ASSET_DIRS", ""), "Comma-separated local directories to search for favicons and preview images (or LINKDING_ASSET_DIRS env)")
 	token := fs.String("token", getEnvOrDefault("LINKDING_TOKEN", ""), "Linkding API token for downloading remote assets (or LINKDING_TOKEN env)")
+	downloadAssets := fs.Bool("download-assets", getEnvBoolOrDefault("LINKDING_DOWNLOAD_ASSETS", false), "Download archived bookmark snapshots into the site (or LINKDING_DOWNLOAD_ASSETS env)")
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	runIndexer := fs.Bool("index", getEnvBoolOrDefault("LINKDING_AUTO_INDEX", false), "Run Pagefind indexer automatically after build (or LINKDING_AUTO_INDEX env)")
 	skipUnchanged := fs.Bool("skip-unchanged", false, "Skip the build and index when nothing changed since the last complete build")
@@ -261,18 +263,30 @@ func runBuild(args []string) error {
 		log.Printf("Filtered to %d shared bookmarks (excluded %d unshared).", len(bookmarks), len(snapshot.Bookmarks)-len(bookmarks))
 	}
 
+	// Archived snapshots live behind the API of the server the snapshot came
+	// from; older snapshots that predate server_url fall back to LINKDING_URL.
+	apiURL := snapshot.ServerURL
+	if apiURL == "" {
+		apiURL = getEnvOrDefault("LINKDING_URL", "")
+	}
+	if *downloadAssets && (apiURL == "" || *token == "") {
+		return fmt.Errorf("--download-assets needs the Linkding URL the snapshot was taken from and an API token (--token or LINKDING_TOKEN)")
+	}
+
 	generator, err := ssg.NewGenerator(ssg.GeneratorOptions{
-		OutputDir:    *outputDir,
-		BaseURL:      *baseURL,
-		RecentLimit:  *recentLimit,
-		RSSLimit:     *rssLimit,
-		SiteTitle:    *siteTitle,
-		TemplatesDir: *templatesDir,
-		StaticDir:    *staticDir,
-		PagesDir:     *pagesDir,
-		Concurrency:  *concurrency,
-		AssetDirs:    parseCommaDirs(*assetDirsStr),
-		ApiToken:     *token,
+		OutputDir:      *outputDir,
+		BaseURL:        *baseURL,
+		RecentLimit:    *recentLimit,
+		RSSLimit:       *rssLimit,
+		SiteTitle:      *siteTitle,
+		TemplatesDir:   *templatesDir,
+		StaticDir:      *staticDir,
+		PagesDir:       *pagesDir,
+		Concurrency:    *concurrency,
+		AssetDirs:      parseCommaDirs(*assetDirsStr),
+		ApiToken:       *token,
+		ApiURL:         apiURL,
+		DownloadAssets: *downloadAssets,
 	})
 	if err != nil {
 		return fmt.Errorf("initializing generator: %w", err)
@@ -283,6 +297,7 @@ func runBuild(args []string) error {
 		fmt.Sprintf("index=%t", *runIndexer),
 		"pagefind-path=" + *pagefindPath,
 		fmt.Sprintf("shared-only=%t", *sharedOnly),
+		fmt.Sprintf("download-assets=%t", *downloadAssets),
 	}
 	site, err := generator.SiteFingerprint(extras...)
 	if err != nil {
@@ -448,6 +463,7 @@ func runSync(args []string) error {
 		"Days of bookmarks an incremental build re-renders, counted back from the last full build; 0 renders everything every time (or LINKDING_HISTORY_DAYS env)")
 	fullBuild := fs.Bool("full-build", false, "Render every page and move the history boundary forward")
 	sharedOnly := fs.Bool("shared-only", getEnvBoolOrDefault("LINKDING_SHARED_ONLY", false), "Only back up and render bookmarks marked as shared (or LINKDING_SHARED_ONLY env)")
+	downloadAssets := fs.Bool("download-assets", getEnvBoolOrDefault("LINKDING_DOWNLOAD_ASSETS", false), "Download archived bookmark snapshots into the site (or LINKDING_DOWNLOAD_ASSETS env)")
 	fs.Parse(args)
 
 	backupArgs := []string{"--url", *apiURL, "--token", *token, "--output", *dataSnapshot}
@@ -468,6 +484,7 @@ func runSync(args []string) error {
 		fmt.Sprintf("--concurrency=%d", *concurrency),
 		fmt.Sprintf("--history-days=%d", *historyDays),
 		fmt.Sprintf("--shared-only=%t", *sharedOnly),
+		fmt.Sprintf("--download-assets=%t", *downloadAssets),
 	}
 	if *fullBuild {
 		buildArgs = append(buildArgs, "--full-build")

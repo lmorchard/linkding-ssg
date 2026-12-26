@@ -496,3 +496,58 @@ func TestRunBuild_SharedOnly(t *testing.T) {
 		t.Error("LINKDING_SHARED_ONLY=true did not filter index.html")
 	}
 }
+
+func TestRunBuild_DownloadsArchivedSnapshots(t *testing.T) {
+	t.Chdir(t.TempDir())
+	// The Linkding instance behind the snapshot's server_url serves the asset
+	// list and the asset download of a SingleFile snapshot.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/bookmarks/1/assets/":
+			_ = json.NewEncoder(w).Encode(linkding.BookmarkAssetListResponse{
+				Count: 1,
+				Results: []linkding.BookmarkAsset{{
+					ID: 11, Bookmark: 1, AssetType: linkding.AssetTypeSnapshot,
+					ContentType: linkding.ContentTypeHTML, Status: linkding.AssetStatusComplete,
+				}},
+			})
+		case "/api/bookmarks/1/assets/11/download":
+			_, _ = w.Write([]byte("<html>archived</html>"))
+		default:
+			http.Error(w, "Not found", http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	snapshot := filepath.Join("data", "bookmarks.json")
+	bookmarks := []linkding.Bookmark{{
+		ID:          1,
+		URL:         "https://example.com/archived",
+		Title:       "Archived",
+		DateCreated: time.Date(2025, 5, 1, 12, 0, 0, 0, time.UTC),
+	}}
+	if err := storage.SaveSnapshot(snapshot, server.URL, false, bookmarks); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runBuild([]string{
+		"--input", snapshot,
+		"--output-dir", "dist",
+		"--token", "secret",
+		"--download-assets",
+	}); err != nil {
+		t.Fatalf("build with --download-assets: %v", err)
+	}
+
+	copied := filepath.Join("dist", "static", "snapshots", "01", "1.html")
+	if _, err := os.Stat(copied); err != nil {
+		t.Fatalf("snapshot was not downloaded into the site: %v", err)
+	}
+	page, err := os.ReadFile(filepath.Join("dist", "b", "000", "1", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), "/static/snapshots/01/1.html") {
+		t.Error("bookmark page does not link to the downloaded snapshot")
+	}
+}

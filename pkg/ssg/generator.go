@@ -31,10 +31,18 @@ type GeneratorOptions struct {
 	PagesDir     string   // optional markdown custom pages directory (default: data/pages)
 	AssetDirs    []string // optional local directories containing favicons and previews to sync
 	ApiToken     string   // optional Linkding API token for downloading remote assets
+	ApiURL       string   // Linkding base URL, required to download archived snapshots
+	// DownloadAssets downloads the archived snapshot (SingleFile HTML or PDF)
+	// of every selected bookmark into OutputDir/static/snapshots.
+	DownloadAssets bool
 }
 type Generator struct {
 	opts      GeneratorOptions
 	templates *templates.TemplateSet
+
+	// snapshots maps a bookmark ID to the site-relative path of its downloaded
+	// archived snapshot. Rendering only reads it, after Generate filled it in.
+	snapshots map[int64]string
 
 	written   atomic.Uint64
 	unchanged atomic.Uint64
@@ -94,15 +102,24 @@ func NewGenerator(opts GeneratorOptions) (*Generator, error) {
 		}
 	}
 
-	tmplSet, err := templates.LoadTemplates(opts.TemplatesDir, opts.BaseURL, opts.SiteTitle, navPages)
+	g := &Generator{
+		opts:      opts,
+		snapshots: make(map[int64]string),
+	}
+
+	tmplSet, err := templates.LoadTemplates(opts.TemplatesDir, opts.BaseURL, opts.SiteTitle, navPages, g.snapshotPath)
 	if err != nil {
 		return nil, fmt.Errorf("loading templates: %w", err)
 	}
+	g.templates = tmplSet
 
-	return &Generator{
-		opts:      opts,
-		templates: tmplSet,
-	}, nil
+	return g, nil
+}
+
+// snapshotPath reports the site-relative path of a bookmark's downloaded
+// snapshot, or "" when it has none.
+func (g *Generator) snapshotPath(bookmarkID int64) string {
+	return g.snapshots[bookmarkID]
 }
 
 // Build says what one Generate call renders.
@@ -154,6 +171,12 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 		Concurrency: g.opts.Concurrency,
 	}); err != nil {
 		log.Printf("Warning: asset sync encountered errors: %v", err)
+	}
+
+	// 2c. Download archived snapshots so bookmark pages can link to them locally.
+	g.snapshots = make(map[int64]string)
+	if g.opts.DownloadAssets {
+		g.downloadSnapshots(sel.Bookmarks)
 	}
 
 	// 3. Render Home / Recent Bookmarks (index.html)
