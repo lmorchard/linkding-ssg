@@ -20,13 +20,16 @@ jobs:
           - os: ubuntu-latest
             goos: linux
             goarch: arm64
-          - os: macos-latest
+          # Pinned: macos-latest pool starved for 15m and GitHub cancelled
+          # both darwin jobs before a runner was ever assigned (run 51867662401).
+          - os: macos-14
             goos: darwin
             goarch: arm64
-          - os: macos-latest
+          - os: macos-14
             goos: darwin
             goarch: amd64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
