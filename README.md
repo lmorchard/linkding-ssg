@@ -61,7 +61,10 @@ To force a full sync of all bookmarks:
 Incremental backup only adds and updates bookmarks. It does not notice bookmarks
 deleted in Linkding, so those entries stay in the snapshot and in the built
 site. Run `backup --full` (or `sync --full`) to fetch the complete collection
-and prune them.
+and prune them. A build that covers every page (`--full-build`, or a build with
+no history boundary) also deletes the permalink, tag and month directories it no
+longer renders, so the next publish removes them from the site. An incremental
+build renders a subset and never deletes anything.
 
 To only back up bookmarks marked as **shared** in linkding (e.g. to publish a public link blog):
 ```bash

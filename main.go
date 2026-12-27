@@ -331,7 +331,12 @@ func runBuild(args []string) error {
 		log.Printf("History boundary: %s.", plan.Split.Boundary.Format(time.RFC3339))
 	}
 	log.Printf("Generating static site into %s...", *outputDir)
-	rendered, err := generator.Generate(bookmarks, ssg.Build{Scope: plan.Render, MergeHistory: plan.HistoryPages > 0})
+	rendered, err := generator.Generate(bookmarks, ssg.Build{
+		Scope:        plan.Render,
+		MergeHistory: plan.HistoryPages > 0,
+		// Only a build that rendered every page can tell which pages are stale.
+		Prune: plan.Kind != buildIncremental,
+	})
 	if err != nil {
 		return fmt.Errorf("generating site: %w", err)
 	}
