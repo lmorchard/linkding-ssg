@@ -132,6 +132,11 @@ type Build struct {
 	// MergeHistory makes the search page also query the pagefind-history
 	// bundle.
 	MergeHistory bool
+
+	// Prune removes the permalink, tag and month pages this build did not
+	// render. Set it only when the build covers every page; an incremental
+	// build renders a subset and would delete the rest.
+	Prune bool
 }
 
 // Rendered counts the scoped pages one build rendered.
@@ -256,6 +261,16 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 			}); err != nil {
 				return Rendered{}, fmt.Errorf("rendering custom page %s: %w", page.Slug, err)
 			}
+		}
+	}
+
+	if b.Prune {
+		pruned, err := g.pruneStale(sel)
+		if err != nil {
+			return Rendered{}, fmt.Errorf("pruning stale pages: %w", err)
+		}
+		if pruned > 0 {
+			log.Printf("Removed %d page directories this full build no longer renders.", pruned)
 		}
 	}
 
