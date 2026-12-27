@@ -20,10 +20,13 @@ FROM alpine:3.21
 
 RUN apk add --no-cache ca-certificates && mkdir -p /data /out
 COPY --from=builder /linkding-ssg /usr/local/bin/linkding-ssg
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 WORKDIR /
 ENV LINKDING_SNAPSHOT_PATH=/data/bookmarks.json \
     LINKDING_OUTPUT_DIR=/out
 
-ENTRYPOINT ["/usr/local/bin/linkding-ssg"]
+# The entrypoint holds a lock in the data volume for the life of the process, so
+# concurrent runs (a manual build and a scheduled tick) cannot render at once.
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["sync"]

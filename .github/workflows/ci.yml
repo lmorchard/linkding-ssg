@@ -35,6 +35,10 @@ jobs:
         if: steps.check_commit.outputs.skip != 'true'
         run: go mod download
 
+      - name: Lint Docker entrypoint
+        if: steps.check_commit.outputs.skip != 'true'
+        run: shellcheck docker-entrypoint.sh
+
       - name: Run tests
         if: steps.check_commit.outputs.skip != 'true'
         run: go test -v -race ./...

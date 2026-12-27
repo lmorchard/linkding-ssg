@@ -41,9 +41,10 @@ format:
 		echo "ℹ️  Run 'make setup' to install gofumpt for strict formatting"; \
 	fi
 
-# Static checks: go vet, and every Go file gofmt-clean
+# Static checks: go vet, every Go file gofmt-clean, and the entrypoint script
 lint:
 	@go vet ./...
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck docker-entrypoint.sh; echo "✅ shellcheck passed"; else echo "ℹ️  Install shellcheck to lint docker-entrypoint.sh"; fi
 	@unformatted="$$(gofmt -l .)"; \
 	if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
 	@echo "✅ Lint passed"
