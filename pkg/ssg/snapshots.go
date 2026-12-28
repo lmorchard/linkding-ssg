@@ -2,10 +2,13 @@ package ssg
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -24,27 +27,22 @@ type SnapshotOptions struct {
 // snapshot is looked for.
 var snapshotExtensions = []string{".html", ".pdf"}
 
-// downloadSnapshots fills g.snapshots for the selected bookmarks, warning rather
-// than failing the build when the API or token is unusable.
-func (g *Generator) downloadSnapshots(bookmarks []linkding.Bookmark) {
-	if g.opts.ApiToken == "" {
-		log.Println("Warning: skipping archived snapshots: no API token (--token or LINKDING_TOKEN).")
-		return
+// SnapshotDigest hashes a snapshot set. It joins the build fingerprint, so a
+// snapshot appearing or disappearing rebuilds the pages that link to it: a
+// snapshot can arrive for a bookmark older than the incremental build window,
+// whose page would otherwise never be re-rendered.
+func SnapshotDigest(snapshots map[int64]string) string {
+	ids := make([]int64, 0, len(snapshots))
+	for id := range snapshots {
+		ids = append(ids, id)
 	}
-	client, err := linkding.NewClient(linkding.ClientOptions{BaseURL: g.opts.ApiURL, Token: g.opts.ApiToken})
-	if err != nil {
-		log.Printf("Warning: skipping archived snapshots: %v", err)
-		return
+	slices.Sort(ids)
+
+	h := sha256.New()
+	for _, id := range ids {
+		fmt.Fprintf(h, "%d:%s\n", id, snapshots[id])
 	}
-	snaps, err := SyncSnapshots(context.Background(), bookmarks, SnapshotOptions{
-		OutputDir:   g.opts.OutputDir,
-		Client:      client,
-		Concurrency: g.opts.Concurrency,
-	})
-	if err != nil {
-		log.Printf("Warning: snapshot sync encountered errors: %v", err)
-	}
-	g.snapshots = snaps
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // SnapshotRelPath returns the site-relative path of a bookmark's archived

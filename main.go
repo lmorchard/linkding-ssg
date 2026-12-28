@@ -274,22 +274,40 @@ func runBuild(args []string) error {
 	}
 
 	generator, err := ssg.NewGenerator(ssg.GeneratorOptions{
-		OutputDir:      *outputDir,
-		BaseURL:        *baseURL,
-		RecentLimit:    *recentLimit,
-		RSSLimit:       *rssLimit,
-		SiteTitle:      *siteTitle,
-		TemplatesDir:   *templatesDir,
-		StaticDir:      *staticDir,
-		PagesDir:       *pagesDir,
-		Concurrency:    *concurrency,
-		AssetDirs:      parseCommaDirs(*assetDirsStr),
-		ApiToken:       *token,
-		ApiURL:         apiURL,
-		DownloadAssets: *downloadAssets,
+		OutputDir:    *outputDir,
+		BaseURL:      *baseURL,
+		RecentLimit:  *recentLimit,
+		RSSLimit:     *rssLimit,
+		SiteTitle:    *siteTitle,
+		TemplatesDir: *templatesDir,
+		StaticDir:    *staticDir,
+		PagesDir:     *pagesDir,
+		Concurrency:  *concurrency,
+		AssetDirs:    parseCommaDirs(*assetDirsStr),
+		ApiToken:     *token,
 	})
 	if err != nil {
 		return fmt.Errorf("initializing generator: %w", err)
+	}
+
+	// Sync archived snapshots before deciding whether to build: the set of
+	// snapshots is a build input, since bookmark pages link to them.
+	snapshots := make(map[int64]string)
+	if *downloadAssets {
+		client, err := linkding.NewClient(linkding.ClientOptions{BaseURL: apiURL, Token: *token})
+		if err != nil {
+			return fmt.Errorf("creating snapshot client: %w", err)
+		}
+		synced, err := ssg.SyncSnapshots(context.Background(), bookmarks, ssg.SnapshotOptions{
+			OutputDir:   *outputDir,
+			Client:      client,
+			Concurrency: *concurrency,
+		})
+		if err != nil {
+			log.Printf("Warning: snapshot sync encountered errors: %v", err)
+		}
+		snapshots = synced
+
 	}
 
 	extras := []string{
@@ -298,6 +316,7 @@ func runBuild(args []string) error {
 		"pagefind-path=" + *pagefindPath,
 		fmt.Sprintf("shared-only=%t", *sharedOnly),
 		fmt.Sprintf("download-assets=%t", *downloadAssets),
+		"snapshots=" + ssg.SnapshotDigest(snapshots),
 	}
 	site, err := generator.SiteFingerprint(extras...)
 	if err != nil {
@@ -335,7 +354,8 @@ func runBuild(args []string) error {
 		Scope:        plan.Render,
 		MergeHistory: plan.HistoryPages > 0,
 		// Only a build that rendered every page can tell which pages are stale.
-		Prune: plan.Kind != buildIncremental,
+		Prune:     plan.Kind != buildIncremental,
+		Snapshots: snapshots,
 	})
 	if err != nil {
 		return fmt.Errorf("generating site: %w", err)

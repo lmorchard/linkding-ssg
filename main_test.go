@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -549,5 +550,71 @@ func TestRunBuild_DownloadsArchivedSnapshots(t *testing.T) {
 	}
 	if !strings.Contains(string(page), "/static/snapshots/01/1.html") {
 		t.Error("bookmark page does not link to the downloaded snapshot")
+	}
+}
+
+func TestRunBuild_NewSnapshotForOldBookmarkIsRendered(t *testing.T) {
+	t.Chdir(t.TempDir())
+	now := time.Now().UTC()
+	assets := map[int64][]linkding.BookmarkAsset{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		// api/bookmarks/{id}/assets/[{asset}/download]
+		id, _ := strconv.ParseInt(parts[2], 10, 64)
+		if len(parts) == 4 {
+			_ = json.NewEncoder(w).Encode(linkding.BookmarkAssetListResponse{
+				Count:   len(assets[id]),
+				Results: assets[id],
+			})
+			return
+		}
+		_, _ = w.Write([]byte("<html>archived</html>"))
+	}))
+	defer server.Close()
+
+	snapshot := filepath.Join("data", "bookmarks.json")
+	bookmarks := []linkding.Bookmark{
+		{ID: 1, URL: "https://example.com/recent", Title: "Recent", DateCreated: now},
+		{ID: 2, URL: "https://example.com/old", Title: "Old", DateCreated: now.AddDate(0, 0, -120)},
+	}
+	if err := storage.SaveSnapshot(snapshot, server.URL, false, bookmarks); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{
+		"--input", snapshot,
+		"--output-dir", "dist",
+		"--token", "secret",
+		"--download-assets",
+		"--history-days", "30",
+		"--skip-unchanged",
+	}
+
+	// First build: Linkding has no snapshots yet, so no page links to one.
+	if err := runBuild(args); err != nil {
+		t.Fatalf("first build: %v", err)
+	}
+	oldPage := filepath.Join("dist", "b", "000", "2", "index.html")
+	if page, err := os.ReadFile(oldPage); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(page), "/static/snapshots/") {
+		t.Fatal("first build linked to a snapshot that does not exist yet")
+	}
+
+	// Linkding gains a snapshot for the bookmark outside the incremental window;
+	// the next run must notice, rebuild and render the link.
+	assets[2] = []linkding.BookmarkAsset{{
+		ID: 21, Bookmark: 2, AssetType: linkding.AssetTypeSnapshot,
+		ContentType: linkding.ContentTypeHTML, Status: linkding.AssetStatusComplete,
+	}}
+	if err := runBuild(args); err != nil {
+		t.Fatalf("second build: %v", err)
+	}
+	page, err := os.ReadFile(oldPage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "/static/snapshots/02/2.html"
+	if !strings.Contains(string(page), want) {
+		t.Errorf("old bookmark page does not link to its new snapshot %s", want)
 	}
 }
