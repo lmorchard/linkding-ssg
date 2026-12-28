@@ -138,16 +138,27 @@ func TestGenerate_LinksDownloadedSnapshots(t *testing.T) {
 	newGen := func(download bool) (*Generator, string) {
 		outDir := filepath.Join(t.TempDir(), "dist")
 		gen, err := NewGenerator(GeneratorOptions{
-			OutputDir:      outDir,
-			PagesDir:       filepath.Join(t.TempDir(), "none"),
-			ApiURL:         server.URL,
-			ApiToken:       "secret",
-			DownloadAssets: download,
+			OutputDir: outDir,
+			PagesDir:  filepath.Join(t.TempDir(), "none"),
 		})
 		if err != nil {
 			t.Fatalf("NewGenerator failed: %v", err)
 		}
-		if _, err := gen.Generate(bookmarks, Build{}); err != nil {
+		snapshots := map[int64]string{}
+		if download {
+			client, err := linkding.NewClient(linkding.ClientOptions{BaseURL: server.URL, Token: "secret"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshots, err = SyncSnapshots(context.Background(), bookmarks, SnapshotOptions{
+				OutputDir: outDir,
+				Client:    client,
+			})
+			if err != nil {
+				t.Fatalf("SyncSnapshots failed: %v", err)
+			}
+		}
+		if _, err := gen.Generate(bookmarks, Build{Snapshots: snapshots}); err != nil {
 			t.Fatalf("Generate failed: %v", err)
 		}
 		return gen, outDir
@@ -178,5 +189,23 @@ func TestGenerate_LinksDownloadedSnapshots(t *testing.T) {
 	}
 	if strings.Contains(string(plain), "/static/snapshots/") {
 		t.Error("a build without --download-assets linked to a local snapshot")
+	}
+}
+
+func TestSnapshotDigest(t *testing.T) {
+	base := map[int64]string{1: "static/snapshots/01/1.html"}
+	grown := map[int64]string{
+		1: "static/snapshots/01/1.html",
+		2: "static/snapshots/02/2.html",
+	}
+
+	if SnapshotDigest(base) == SnapshotDigest(grown) {
+		t.Error("adding a snapshot did not change the digest")
+	}
+	if SnapshotDigest(grown) != SnapshotDigest(grown) {
+		t.Error("digest is not stable for the same set")
+	}
+	if SnapshotDigest(nil) != SnapshotDigest(map[int64]string{}) {
+		t.Error("nil and empty snapshot sets should hash alike")
 	}
 }

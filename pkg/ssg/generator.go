@@ -31,10 +31,6 @@ type GeneratorOptions struct {
 	PagesDir     string   // optional markdown custom pages directory (default: data/pages)
 	AssetDirs    []string // optional local directories containing favicons and previews to sync
 	ApiToken     string   // optional Linkding API token for downloading remote assets
-	ApiURL       string   // Linkding base URL, required to download archived snapshots
-	// DownloadAssets downloads the archived snapshot (SingleFile HTML or PDF)
-	// of every selected bookmark into OutputDir/static/snapshots.
-	DownloadAssets bool
 }
 type Generator struct {
 	opts      GeneratorOptions
@@ -137,6 +133,11 @@ type Build struct {
 	// render. Set it only when the build covers every page; an incremental
 	// build renders a subset and would delete the rest.
 	Prune bool
+
+	// Snapshots maps a bookmark ID to the site-relative path of its archived
+	// snapshot. The caller syncs them (SyncSnapshots) before deciding to build,
+	// because the set is a build input, not something rendering discovers.
+	Snapshots map[int64]string
 }
 
 // Rendered counts the scoped pages one build rendered.
@@ -178,11 +179,9 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 		log.Printf("Warning: asset sync encountered errors: %v", err)
 	}
 
-	// 2c. Download archived snapshots so bookmark pages can link to them locally.
-	g.snapshots = make(map[int64]string)
-	if g.opts.DownloadAssets {
-		g.downloadSnapshots(sel.Bookmarks)
-	}
+	// 2c. Attach the snapshots the caller already synced, so bookmark pages can
+	// link to them locally.
+	g.snapshots = b.Snapshots
 
 	// 3. Render Home / Recent Bookmarks (index.html)
 	log.Printf("Rendering recent bookmarks index (latest %d links)...", len(idx.Recent))

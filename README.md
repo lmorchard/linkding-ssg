@@ -104,9 +104,11 @@ pages link to a local copy next to the Internet Archive link:
 
 Snapshots are fetched from the server recorded in the snapshot's `server_url`,
 stored under `dist/static/snapshots/`, and reused on later builds when they are
-already present. The step is opt-in because archives run to gigabytes: each
-archived bookmark is one API probe, and a first build downloads every snapshot
-the site has not seen yet. If you ejected templates earlier, the link appears
+already present. The snapshot set is a build input: it joins the build
+fingerprint, so a snapshot that appears later (even for a bookmark older than the
+incremental window) triggers a rebuild and its link shows up. Every build with
+the flag probes each bookmark, so a full collection costs one API call per
+bookmark per run. If you ejected templates earlier, the link appears
 only after refreshing `data/templates/bookmark_card.html` and
 `data/templates/bookmark.html` from a fresh `eject`.
 
