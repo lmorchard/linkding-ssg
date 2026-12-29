@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -368,9 +369,17 @@ func (g *Generator) renderFile(relPath string, tmpl *template.Template, data any
 }
 
 func (g *Generator) writeRSS(relPath, title, description string, bookmarks []linkding.Bookmark) error {
-	siteLink := g.absURL("")
+	// The channel link names the page the feed belongs to: the tag page for a
+	// tag feed, the home page for the main one.
+	feedDir := path.Dir(filepath.ToSlash(relPath))
+	if feedDir == "." {
+		feedDir = ""
+	} else {
+		feedDir += "/"
+	}
+	siteLink := g.absURL(feedDir)
 	if siteLink == "" {
-		siteLink = FullURL(g.opts.BaseURL, "/")
+		siteLink = FullURL(g.opts.BaseURL, feedDir)
 	}
 	content, err := RenderRSS(RSSOptions{
 		Title:       title,
