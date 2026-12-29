@@ -122,6 +122,15 @@ func getEnvIntOrDefault(key string, fallback int) int {
 	return fallback
 }
 
+func getEnvDuration(key string, fallback time.Duration) time.Duration {
+	if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+		if parsed, err := time.ParseDuration(val); err == nil {
+			return parsed
+		}
+	}
+	return fallback
+}
+
 func getEnvBoolOrDefault(key string, fallback bool) bool {
 	if val := os.Getenv(key); strings.TrimSpace(val) != "" {
 		lower := strings.ToLower(strings.TrimSpace(val))
@@ -241,6 +250,10 @@ func runBuild(args []string) error {
 	assetDirsStr := fs.String("asset-dirs", getEnvOrDefault("LINKDING_ASSET_DIRS", ""), "Comma-separated local directories to search for favicons and preview images (or LINKDING_ASSET_DIRS env)")
 	token := fs.String("token", getEnvOrDefault("LINKDING_TOKEN", ""), "Linkding API token for downloading remote assets (or LINKDING_TOKEN env)")
 	downloadAssets := fs.Bool("download-assets", getEnvBoolOrDefault("LINKDING_DOWNLOAD_ASSETS", false), "Download archived bookmark snapshots into the site (or LINKDING_DOWNLOAD_ASSETS env)")
+	snapshotRecheck := fs.Duration("snapshot-recheck", getEnvDuration("LINKDING_SNAPSHOT_RECHECK", 24*time.Hour),
+		"How long to trust a \"no archived snapshot\" answer before asking again; 0 asks every build (or LINKDING_SNAPSHOT_RECHECK env)")
+	probeCachePath := fs.String("probe-cache", getEnvOrDefault("LINKDING_PROBE_CACHE", ""),
+		"File remembering which bookmarks were already asked for snapshots; empty derives it from the snapshot path, \"off\" disables it (or LINKDING_PROBE_CACHE env)")
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	runIndexer := fs.Bool("index", getEnvBoolOrDefault("LINKDING_AUTO_INDEX", false), "Run Pagefind indexer automatically after build (or LINKDING_AUTO_INDEX env)")
 	skipUnchanged := fs.Bool("skip-unchanged", false, "Skip the build and index when nothing changed since the last complete build")
@@ -304,6 +317,8 @@ func runBuild(args []string) error {
 			OutputDir:   *outputDir,
 			Client:      client,
 			Concurrency: *concurrency,
+			ProbeCache:  openProbeCache(*probeCachePath, *input),
+			Recheck:     *snapshotRecheck,
 		})
 		if err != nil {
 			log.Printf("Warning: snapshot sync encountered errors: %v", err)
@@ -492,6 +507,10 @@ func runSync(args []string) error {
 	fullBuild := fs.Bool("full-build", false, "Render every page and move the history boundary forward")
 	sharedOnly := fs.Bool("shared-only", getEnvBoolOrDefault("LINKDING_SHARED_ONLY", false), "Only back up and render bookmarks marked as shared (or LINKDING_SHARED_ONLY env)")
 	downloadAssets := fs.Bool("download-assets", getEnvBoolOrDefault("LINKDING_DOWNLOAD_ASSETS", false), "Download archived bookmark snapshots into the site (or LINKDING_DOWNLOAD_ASSETS env)")
+	snapshotRecheck := fs.Duration("snapshot-recheck", getEnvDuration("LINKDING_SNAPSHOT_RECHECK", 24*time.Hour),
+		"How long to trust a \"no archived snapshot\" answer before asking again; 0 asks every build (or LINKDING_SNAPSHOT_RECHECK env)")
+	probeCachePath := fs.String("probe-cache", getEnvOrDefault("LINKDING_PROBE_CACHE", ""),
+		"File remembering which bookmarks were already asked for snapshots; empty derives it from the snapshot path, \"off\" disables it (or LINKDING_PROBE_CACHE env)")
 	fs.Parse(args)
 
 	backupArgs := []string{"--url", *apiURL, "--token", *token, "--output", *dataSnapshot}
@@ -514,6 +533,8 @@ func runSync(args []string) error {
 		fmt.Sprintf("--history-days=%d", *historyDays),
 		fmt.Sprintf("--shared-only=%t", *sharedOnly),
 		fmt.Sprintf("--download-assets=%t", *downloadAssets),
+		"--snapshot-recheck=" + snapshotRecheck.String(),
+		fmt.Sprintf("--probe-cache=%s", *probeCachePath),
 	}
 	if *fullBuild {
 		buildArgs = append(buildArgs, "--full-build")
@@ -554,6 +575,24 @@ func runEject(args []string) error {
 	log.Printf("  Static:    %s/static/", *targetDir)
 	log.Printf("Edit these files to customize your site. linkding-ssg will automatically use them when present.")
 	return nil
+}
+
+// openProbeCache loads the probe cache that keeps a build from asking about the
+// whole collection again. A cache that cannot be read only costs probes, so a
+// failure is logged and the build probes everything.
+func openProbeCache(path, snapshotPath string) *ssg.ProbeCache {
+	if path == "off" {
+		return nil
+	}
+	if path == "" {
+		path = filepath.Join(filepath.Dir(snapshotPath), ".snapshot-probe-cache.json")
+	}
+	cache, err := ssg.LoadProbeCache(path)
+	if err != nil {
+		log.Printf("Warning: %v (probing every bookmark)", err)
+		return nil
+	}
+	return cache
 }
 
 func parseCommaDirs(s string) []string {

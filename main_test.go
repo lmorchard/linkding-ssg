@@ -580,11 +580,16 @@ func TestRunBuild_NewSnapshotForOldBookmarkIsRendered(t *testing.T) {
 	if err := storage.SaveSnapshot(snapshot, server.URL, false, bookmarks); err != nil {
 		t.Fatal(err)
 	}
+	// This test pins the fingerprint path: a snapshot appearing for a bookmark
+	// older than the incremental window must still be re-rendered. Recheck 0
+	// turns the probe cache off, since the cache's own behaviour (including how
+	// long it trusts a "no snapshot" answer) is covered in pkg/ssg.
 	args := []string{
 		"--input", snapshot,
 		"--output-dir", "dist",
 		"--token", "secret",
 		"--download-assets",
+		"--snapshot-recheck", "0",
 		"--history-days", "30",
 		"--skip-unchanged",
 	}
