@@ -161,8 +161,14 @@ func TestGenerate_FeedsCarryAbsoluteSelfLink(t *testing.T) {
 			t.Fatalf("%s is not valid XML: %v", rel, err)
 		}
 		html := string(data)
-		if !strings.Contains(html, "<link>https://links.example.com/</link>") {
-			t.Errorf("%s channel link is not absolute", rel)
+		// The channel link names the feed's own page: the tag page for a tag
+		// feed, the root for the main feed.
+		wantLink := "https://links.example.com/" + filepath.ToSlash(filepath.Dir(rel)) + "/"
+		if filepath.Dir(rel) == "." {
+			wantLink = "https://links.example.com/"
+		}
+		if !strings.Contains(html, "<link>"+wantLink+"</link>") {
+			t.Errorf("%s channel link is not %s", rel, wantLink)
 		}
 		self := "https://links.example.com/" + filepath.ToSlash(rel)
 		if !strings.Contains(html, `xmlns:atom="http://www.w3.org/2005/Atom"`) {
