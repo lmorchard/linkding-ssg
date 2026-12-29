@@ -14,15 +14,25 @@ import (
 type RSSFeed struct {
 	XMLName xml.Name   `xml:"rss"`
 	Version string     `xml:"version,attr"`
+	Atom    string     `xml:"xmlns:atom,attr,omitempty"`
 	Channel RSSChannel `xml:"channel"`
 }
 
 type RSSChannel struct {
-	Title         string    `xml:"title"`
-	Link          string    `xml:"link"`
-	Description   string    `xml:"description"`
-	LastBuildDate string    `xml:"lastBuildDate,omitempty"`
-	Items         []RSSItem `xml:"item"`
+	Title         string       `xml:"title"`
+	Link          string       `xml:"link"`
+	Description   string       `xml:"description"`
+	LastBuildDate string       `xml:"lastBuildDate,omitempty"`
+	AtomLink      *RSSAtomLink `xml:"atom:link,omitempty"`
+	Items         []RSSItem    `xml:"item"`
+}
+
+// RSSAtomLink is the feed's reference to itself, which readers and validators
+// use to identify a feed independently of the URL it was fetched from.
+type RSSAtomLink struct {
+	Href string `xml:"href,attr"`
+	Rel  string `xml:"rel,attr"`
+	Type string `xml:"type,attr"`
 }
 
 type RSSItem struct {
@@ -48,7 +58,13 @@ type RSSEnclosure struct {
 // GenerateRSS writes an RSS 2.0 file for bookmarks, leaving the file alone
 // when it already holds the same feed.
 func GenerateRSS(filePath, title, siteLink, description string, bookmarks []linkding.Bookmark, limit int) error {
-	content, err := RenderRSS(title, siteLink, description, bookmarks, limit)
+	content, err := RenderRSS(RSSOptions{
+		Title:       title,
+		SiteLink:    siteLink,
+		Description: description,
+		Bookmarks:   bookmarks,
+		Limit:       limit,
+	})
 	if err != nil {
 		return err
 	}
@@ -56,12 +72,24 @@ func GenerateRSS(filePath, title, siteLink, description string, bookmarks []link
 	return err
 }
 
+// RSSOptions is what one feed needs.
+type RSSOptions struct {
+	Title       string
+	SiteLink    string // the site's own URL; absolute when the site URL is known
+	SelfLink    string // this feed's absolute URL; omitted when unknown
+	Description string
+	Bookmarks   []linkding.Bookmark
+	Limit       int
+}
+
 // RenderRSS renders an RSS 2.0 feed of the first limit bookmarks.
 //
 // lastBuildDate is the newest item's date rather than the time of the build,
 // so the same bookmarks always render the same bytes and an unchanged feed is
 // not rewritten (or re-fetched by readers) on every run.
-func RenderRSS(title, siteLink, description string, bookmarks []linkding.Bookmark, limit int) ([]byte, error) {
+func RenderRSS(opts RSSOptions) ([]byte, error) {
+	title, siteLink, description := opts.Title, opts.SiteLink, opts.Description
+	bookmarks, limit := opts.Bookmarks, opts.Limit
 	if limit <= 0 {
 		limit = 15
 	}
@@ -125,15 +153,21 @@ func RenderRSS(title, siteLink, description string, bookmarks []linkding.Bookmar
 	if !newest.IsZero() {
 		lastBuildDate = newest.UTC().Format(time.RFC1123Z)
 	}
-	feed := RSSFeed{
-		Version: "2.0",
-		Channel: RSSChannel{
-			Title:         title,
-			Link:          siteLink,
-			Description:   description,
-			LastBuildDate: lastBuildDate,
-			Items:         items,
-		},
+	channel := RSSChannel{
+		Title:         title,
+		Link:          siteLink,
+		Description:   description,
+		LastBuildDate: lastBuildDate,
+		Items:         items,
+	}
+	feed := RSSFeed{Version: "2.0", Channel: channel}
+	if opts.SelfLink != "" {
+		feed.Atom = "http://www.w3.org/2005/Atom"
+		feed.Channel.AtomLink = &RSSAtomLink{
+			Href: opts.SelfLink,
+			Rel:  "self",
+			Type: "application/rss+xml",
+		}
 	}
 
 	var buf bytes.Buffer

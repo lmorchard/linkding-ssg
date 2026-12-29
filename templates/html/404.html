@@ -1,0 +1,23 @@
+{{define "title"}}Not found &middot; {{siteTitle}}{{end}}
+
+{{define "content"}}
+<div class="intro-banner">
+  <h1>Not found</h1>
+  <p>That page does not exist &mdash; a bookmark may have been unshared, or the URL mistyped.</p>
+</div>
+
+<p>
+  Try the <a href="{{relURL "search/"}}">search</a>,
+  browse <a href="{{relURL "tags/"}}">tags</a>,
+  or start from the <a href="{{relURL "archive/"}}">timeline</a>.
+</p>
+
+{{if .Recent}}
+<h2>Recently added</h2>
+<div class="bookmark-list">
+  {{range .Recent}}
+    {{template "bookmark_card" .}}
+  {{end}}
+</div>
+{{end}}
+{{end}}

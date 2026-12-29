@@ -230,6 +230,7 @@ func runBuild(args []string) error {
 	input := fs.String("input", getEnvOrDefault("LINKDING_SNAPSHOT_PATH", "data/bookmarks.json"), "Path to snapshot JSON file (or LINKDING_SNAPSHOT_PATH env)")
 	outputDir := fs.String("output-dir", getEnvOrDefault("LINKDING_OUTPUT_DIR", "dist"), "Directory to write static HTML site (or LINKDING_OUTPUT_DIR env)")
 	baseURL := fs.String("base-url", getEnvOrDefault("LINKDING_BASE_URL", ""), "Base URL path prefix (or LINKDING_BASE_URL env)")
+	siteURL := fs.String("site-url", getEnvOrDefault("LINKDING_SITE_URL", ""), "Absolute origin the site is served from, for feeds, canonical links and the sitemap (or LINKDING_SITE_URL env)")
 	recentLimit := fs.Int("recent-limit", getEnvIntOrDefault("LINKDING_RECENT_LIMIT", 50), "Number of bookmarks to show on home page (or LINKDING_RECENT_LIMIT env)")
 	rssLimit := fs.Int("rss-limit", getEnvIntOrDefault("LINKDING_RSS_LIMIT", 15), "Number of recent items to include in RSS feeds (or LINKDING_RSS_LIMIT env)")
 	siteTitle := fs.String("site-title", getEnvOrDefault("LINKDING_SITE_TITLE", "Bookmarks"), "Site title for RSS feeds (or LINKDING_SITE_TITLE env)")
@@ -276,6 +277,7 @@ func runBuild(args []string) error {
 	generator, err := ssg.NewGenerator(ssg.GeneratorOptions{
 		OutputDir:    *outputDir,
 		BaseURL:      *baseURL,
+		SiteURL:      *siteURL,
 		RecentLimit:  *recentLimit,
 		RSSLimit:     *rssLimit,
 		SiteTitle:    *siteTitle,
@@ -475,6 +477,7 @@ func runSync(args []string) error {
 	dataSnapshot := fs.String("snapshot", getEnvOrDefault("LINKDING_SNAPSHOT_PATH", "data/bookmarks.json"), "Path to snapshot JSON file (or LINKDING_SNAPSHOT_PATH env)")
 	outputDir := fs.String("output-dir", getEnvOrDefault("LINKDING_OUTPUT_DIR", "dist"), "Directory to write static HTML site (or LINKDING_OUTPUT_DIR env)")
 	baseURL := fs.String("base-url", getEnvOrDefault("LINKDING_BASE_URL", ""), "Base URL path prefix (or LINKDING_BASE_URL env)")
+	siteURL := fs.String("site-url", getEnvOrDefault("LINKDING_SITE_URL", ""), "Absolute origin the site is served from, for feeds, canonical links and the sitemap (or LINKDING_SITE_URL env)")
 	forceFull := fs.Bool("full", getEnvBoolOrDefault("LINKDING_FULL_BACKUP", false), "Force a full backup instead of incremental (or LINKDING_FULL_BACKUP env)")
 	rssLimit := fs.Int("rss-limit", getEnvIntOrDefault("LINKDING_RSS_LIMIT", 15), "Number of recent items to include in RSS feeds (or LINKDING_RSS_LIMIT env)")
 	siteTitle := fs.String("site-title", getEnvOrDefault("LINKDING_SITE_TITLE", "Bookmarks"), "Site title for RSS feeds (or LINKDING_SITE_TITLE env)")
@@ -504,6 +507,7 @@ func runSync(args []string) error {
 		"--input", *dataSnapshot,
 		"--output-dir", *outputDir,
 		"--base-url", *baseURL,
+		"--site-url", *siteURL,
 		fmt.Sprintf("--rss-limit=%d", *rssLimit),
 		fmt.Sprintf("--site-title=%s", *siteTitle),
 		fmt.Sprintf("--concurrency=%d", *concurrency),

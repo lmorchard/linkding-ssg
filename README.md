@@ -238,6 +238,7 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--output` / `--input` / `--snapshot` | `LINKDING_SNAPSHOT_PATH` | `data/bookmarks.json` | Path to JSON snapshot |
 | `--output-dir` / `--site-dir` | `LINKDING_OUTPUT_DIR` | `dist` | Generated HTML output directory |
 | `--base-url` | `LINKDING_BASE_URL` | `""` | Site URL prefix (e.g. `/` or `/bookmarks/`) |
+| `--site-url` | `LINKDING_SITE_URL` | `""` | Absolute origin, e.g. `https://links.example.com`. Enables absolute feed links with `atom:link rel="self"`, canonical and Open Graph tags, and `sitemap.xml` |
 | `--recent-limit` | `LINKDING_RECENT_LIMIT` | `50` | Number of recent items on home page |
 | `--rss-limit` | `LINKDING_RSS_LIMIT` | `15` | Number of items in RSS feeds |
 | `--site-title` | `LINKDING_SITE_TITLE` | `Bookmarks` | Feed and site header title |

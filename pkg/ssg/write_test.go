@@ -133,7 +133,7 @@ func TestRenderRSS_LastBuildDateIsNewestItem(t *testing.T) {
 		{ID: 1, URL: "https://example.com/a", DateCreated: time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)},
 		{ID: 2, URL: "https://example.com/b", DateCreated: time.Date(2025, 6, 7, 8, 9, 10, 0, time.UTC)},
 	}
-	first, err := RenderRSS("T", "https://example.com/", "D", bookmarks, 15)
+	first, err := RenderRSS(RSSOptions{Title: "T", SiteLink: "https://example.com/", Description: "D", Bookmarks: bookmarks, Limit: 15})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,12 +141,12 @@ func TestRenderRSS_LastBuildDateIsNewestItem(t *testing.T) {
 	if !strings.Contains(string(first), want) {
 		t.Errorf("feed lacks %s:\n%s", want, first)
 	}
-	second, _ := RenderRSS("T", "https://example.com/", "D", bookmarks, 15)
+	second, _ := RenderRSS(RSSOptions{Title: "T", SiteLink: "https://example.com/", Description: "D", Bookmarks: bookmarks, Limit: 15})
 	if string(first) != string(second) {
 		t.Error("the same bookmarks rendered different feeds")
 	}
 
-	empty, _ := RenderRSS("T", "https://example.com/", "D", nil, 15)
+	empty, _ := RenderRSS(RSSOptions{Title: "T", SiteLink: "https://example.com/", Description: "D", Limit: 15})
 	if strings.Contains(string(empty), "lastBuildDate") {
 		t.Error("a feed with no dated items has a lastBuildDate")
 	}

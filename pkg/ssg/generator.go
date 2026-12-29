@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,8 +21,13 @@ import (
 
 // GeneratorOptions configures the static site generator.
 type GeneratorOptions struct {
-	OutputDir    string
-	BaseURL      string
+	OutputDir string
+	BaseURL   string
+	// SiteURL is the absolute origin the site is served from, e.g.
+	// https://links.lmorchard.com. Feeds, canonical links and the sitemap need
+	// absolute URLs; without it they fall back to relative ones (feeds) or are
+	// omitted (canonical, sitemap).
+	SiteURL      string
 	RecentLimit  int
 	RSSLimit     int      // number of recent items to include in RSS feeds (default 15)
 	Concurrency  int      // number of parallel worker goroutines (default runtime.NumCPU())
@@ -103,7 +109,7 @@ func NewGenerator(opts GeneratorOptions) (*Generator, error) {
 		snapshots: make(map[int64]string),
 	}
 
-	tmplSet, err := templates.LoadTemplates(opts.TemplatesDir, opts.BaseURL, opts.SiteTitle, navPages, g.snapshotPath)
+	tmplSet, err := templates.LoadTemplates(opts.TemplatesDir, opts.BaseURL, opts.SiteURL, opts.SiteTitle, navPages, g.snapshotPath)
 	if err != nil {
 		return nil, fmt.Errorf("loading templates: %w", err)
 	}
@@ -116,6 +122,16 @@ func NewGenerator(opts GeneratorOptions) (*Generator, error) {
 // snapshot, or "" when it has none.
 func (g *Generator) snapshotPath(bookmarkID int64) string {
 	return g.snapshots[bookmarkID]
+}
+
+// absURL joins a site-relative path onto BaseURL and the site's origin, giving
+// the absolute URL a crawler or feed reader needs. It returns "" when SiteURL
+// is unknown, so callers can omit the tag rather than emit a wrong one.
+func (g *Generator) absURL(rel string) string {
+	if g.opts.SiteURL == "" {
+		return ""
+	}
+	return strings.TrimRight(g.opts.SiteURL, "/") + FullURL(g.opts.BaseURL, rel)
 }
 
 // Build says what one Generate call renders.
@@ -168,6 +184,13 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	log.Printf("Indexed %d years, %d months, and %d unique tags.", len(idx.Years), len(idx.Months), len(idx.Tags))
 	sel := b.Scope.Select(idx)
 
+	// Custom pages feed both the nav and the sitemap, so load them before
+	// anything that lists the site's pages.
+	customPages, err := LoadPages(g.opts.PagesDir)
+	if err != nil {
+		return Rendered{}, fmt.Errorf("loading custom pages: %w", err)
+	}
+
 	// 2b. Sync preview images and favicons for the selected bookmarks into
 	// OutputDir/static; a previous full build already synced the rest.
 	if err := SyncAssets(context.Background(), sel.Bookmarks, SyncOptions{
@@ -186,8 +209,11 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	// 3. Render Home / Recent Bookmarks (index.html)
 	log.Printf("Rendering recent bookmarks index (latest %d links)...", len(idx.Recent))
 	if err := g.renderFile("index.html", g.templates.IndexTemplate, map[string]any{
-		"Recent": idx.Recent,
-		"Total":  len(idx.AllBookmarks),
+		"Recent":      idx.Recent,
+		"Total":       len(idx.AllBookmarks),
+		"URLPath":     "",
+		"OgType":      "website",
+		"Description": fmt.Sprintf("%d bookmarks, most recent first.", len(idx.AllBookmarks)),
 	}); err != nil {
 		return Rendered{}, fmt.Errorf("rendering index: %w", err)
 	}
@@ -195,7 +221,10 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	// 4. Render Timeline Archive (archive/index.html)
 	log.Println("Rendering timeline archive overview...")
 	if err := g.renderFile(filepath.Join("archive", "index.html"), g.templates.ArchiveTemplate, map[string]any{
-		"Years": idx.Years,
+		"Years":       idx.Years,
+		"URLPath":     "archive/",
+		"OgType":      "website",
+		"Description": fmt.Sprintf("Every bookmark, month by month, across %d years.", len(idx.Years)),
 	}); err != nil {
 		return Rendered{}, fmt.Errorf("rendering archive: %w", err)
 	}
@@ -205,7 +234,10 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	for _, m := range sel.Months {
 		monthPath := filepath.Join("archive", fmt.Sprintf("%04d", m.Year), fmt.Sprintf("%02d", int(m.Month)), "index.html")
 		if err := g.renderFile(monthPath, g.templates.MonthTemplate, map[string]any{
-			"Month": m,
+			"Month":       m,
+			"URLPath":     m.Path,
+			"OgType":      "website",
+			"Description": fmt.Sprintf("%d bookmarks from %s %d.", len(m.Bookmarks), m.MonthName(), m.Year),
 		}); err != nil {
 			return Rendered{}, fmt.Errorf("rendering month %s: %w", m.Key, err)
 		}
@@ -214,7 +246,10 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	// 6. Render Tags index (tags/index.html)
 	log.Printf("Rendering tag directory (%d tags)...", len(idx.Tags))
 	if err := g.renderFile(filepath.Join("tags", "index.html"), g.templates.TagsTemplate, map[string]any{
-		"Tags": idx.Tags,
+		"Tags":        idx.Tags,
+		"URLPath":     "tags/",
+		"OgType":      "website",
+		"Description": fmt.Sprintf("%d tags across the bookmark collection.", len(idx.Tags)),
 	}); err != nil {
 		return Rendered{}, fmt.Errorf("rendering tags: %w", err)
 	}
@@ -226,12 +261,28 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 
 	// Overall Recent RSS feed (feed.xml)
 	log.Printf("Generating main RSS feed (recent %d bookmarks)...", g.opts.RSSLimit)
-	mainFeedPath := filepath.Join(g.opts.OutputDir, "feed.xml")
-	mainFeedTitle := g.opts.SiteTitle
-	mainFeedLink := FullURL(g.opts.BaseURL, "/")
-	mainFeedDesc := "Recent bookmarks"
-	if err := g.writeRSS(mainFeedPath, mainFeedTitle, mainFeedLink, mainFeedDesc, idx.AllBookmarks); err != nil {
+	if err := g.writeRSS("feed.xml", g.opts.SiteTitle, "Recent bookmarks", idx.AllBookmarks); err != nil {
 		return Rendered{}, fmt.Errorf("generating main RSS: %w", err)
+	}
+
+	// Discovery files. Both describe the whole collection, so every build
+	// rewrites them even when it renders only the recent pages.
+	if g.opts.SiteURL != "" {
+		entries, err := SitemapEntries(idx, customPages)
+		if err != nil {
+			return Rendered{}, fmt.Errorf("building sitemap: %w", err)
+		}
+		content, err := RenderSitemap(entries, g.absURL)
+		if err != nil {
+			return Rendered{}, fmt.Errorf("rendering sitemap: %w", err)
+		}
+		if err := g.write(filepath.Join(g.opts.OutputDir, "sitemap.xml"), content); err != nil {
+			return Rendered{}, fmt.Errorf("writing sitemap: %w", err)
+		}
+		log.Printf("Wrote sitemap.xml with %d URLs.", len(entries))
+	}
+	if err := g.write(filepath.Join(g.opts.OutputDir, "robots.txt"), RenderRobots(g.opts.SiteURL)); err != nil {
+		return Rendered{}, fmt.Errorf("writing robots.txt: %w", err)
 	}
 
 	// 8. Render Sharded Individual Bookmark Permalinks concurrently
@@ -242,25 +293,31 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	log.Println("Rendering search page...")
 	if err := g.renderFile(filepath.Join("search", "index.html"), g.templates.SearchTemplate, map[string]any{
 		"MergeHistory": b.MergeHistory,
+		"URLPath":      "search/",
+		"OgType":       "website",
+		"Description":  "Search every bookmark by title, note, or URL.",
 	}); err != nil {
 		return Rendered{}, fmt.Errorf("rendering search page: %w", err)
 	}
 
 	// 10. Render Custom Markdown Pages (e.g. data/pages/about.md -> about/index.html)
-	customPages, err := LoadPages(g.opts.PagesDir)
-	if err != nil {
-		return Rendered{}, fmt.Errorf("loading custom pages: %w", err)
-	}
 	if len(customPages) > 0 {
 		log.Printf("Rendering %d custom markdown page(s)...", len(customPages))
 		for _, page := range customPages {
 			pageRelPath := filepath.Join(page.Slug, "index.html")
 			if err := g.renderFile(pageRelPath, g.templates.PageTemplate, map[string]any{
-				"Page": page,
+				"Page":        page,
+				"URLPath":     page.Path,
+				"OgType":      "article",
+				"Description": page.Title,
 			}); err != nil {
 				return Rendered{}, fmt.Errorf("rendering custom page %s: %w", page.Slug, err)
 			}
 		}
+	}
+
+	if err := g.renderNotFound(idx); err != nil {
+		return Rendered{}, err
 	}
 
 	if b.Prune {
@@ -310,12 +367,42 @@ func (g *Generator) renderFile(relPath string, tmpl *template.Template, data any
 	return g.write(filepath.Join(g.opts.OutputDir, relPath), buf.Bytes())
 }
 
-func (g *Generator) writeRSS(filePath, title, siteLink, description string, bookmarks []linkding.Bookmark) error {
-	content, err := RenderRSS(title, siteLink, description, bookmarks, g.opts.RSSLimit)
+func (g *Generator) writeRSS(relPath, title, description string, bookmarks []linkding.Bookmark) error {
+	siteLink := g.absURL("")
+	if siteLink == "" {
+		siteLink = FullURL(g.opts.BaseURL, "/")
+	}
+	content, err := RenderRSS(RSSOptions{
+		Title:       title,
+		SiteLink:    siteLink,
+		SelfLink:    g.absURL(relPath),
+		Description: description,
+		Bookmarks:   bookmarks,
+		Limit:       g.opts.RSSLimit,
+	})
 	if err != nil {
 		return err
 	}
-	return g.write(filePath, content)
+	return g.write(filepath.Join(g.opts.OutputDir, relPath), content)
+}
+
+// renderNotFound writes 404.html, which the web server serves for any request
+// that matches no file. It is the only page a crawler must not index.
+func (g *Generator) renderNotFound(idx *ArchiveIndex) error {
+	recent := idx.Recent
+	if len(recent) > 5 {
+		recent = recent[:5]
+	}
+	if err := g.renderFile("404.html", g.templates.NotFoundTemplate, map[string]any{
+		"Recent":      recent,
+		"URLPath":     "",
+		"OgType":      "website",
+		"NoIndex":     true,
+		"Description": "That page does not exist.",
+	}); err != nil {
+		return fmt.Errorf("rendering 404 page: %w", err)
+	}
+	return nil
 }
 
 // write records each output file through writeIfChanged and counts the result.
@@ -359,8 +446,13 @@ func (g *Generator) renderTagsParallel(tags []*TagBucket) error {
 				tagSlug := SafeTagSlug(tag.Name)
 				tagPath := filepath.Join("tags", tagSlug, "index.html")
 				if err := g.renderFile(tagPath, g.templates.TagDetailTemplate, map[string]any{
-					"Tag":      tag,
-					"RSSLimit": g.opts.RSSLimit,
+					"Tag":       tag,
+					"RSSLimit":  g.opts.RSSLimit,
+					"URLPath":   fmt.Sprintf("tags/%s/", tagSlug),
+					"MetaTitle": fmt.Sprintf("%s - #%s", g.opts.SiteTitle, tag.Name),
+					"OgType":    "website",
+					"Description": fmt.Sprintf("%d bookmarks tagged #%s.",
+						len(tag.Bookmarks), tag.Name),
 				}); err != nil {
 					errMu.Lock()
 					if firstErr == nil {
@@ -371,11 +463,10 @@ func (g *Generator) renderTagsParallel(tags []*TagBucket) error {
 				}
 
 				// Tag RSS feed (tags/{tag}/feed.xml)
-				tagFeedPath := filepath.Join(g.opts.OutputDir, "tags", tagSlug, "feed.xml")
+				tagFeedRel := filepath.Join("tags", tagSlug, "feed.xml")
 				tagFeedTitle := fmt.Sprintf("%s - #%s", g.opts.SiteTitle, tag.Name)
-				tagFeedLink := FullURL(g.opts.BaseURL, fmt.Sprintf("tags/%s/", tagSlug))
 				tagFeedDesc := fmt.Sprintf("Recent bookmarks tagged #%s", tag.Name)
-				if err := g.writeRSS(tagFeedPath, tagFeedTitle, tagFeedLink, tagFeedDesc, tag.Bookmarks); err != nil {
+				if err := g.writeRSS(tagFeedRel, tagFeedTitle, tagFeedDesc, tag.Bookmarks); err != nil {
 					errMu.Lock()
 					if firstErr == nil {
 						firstErr = fmt.Errorf("generating tag RSS for %s: %w", tag.Name, err)
@@ -430,7 +521,11 @@ func (g *Generator) renderBookmarksParallel(bookmarks []linkding.Bookmark) error
 			for b := range ch {
 				bmRelPath := ShardedIDFilePath(b.ID)
 				if err := g.renderFile(bmRelPath, g.templates.BookmarkTemplate, map[string]any{
-					"Bookmark": b,
+					"Bookmark":    b,
+					"URLPath":     ShardedIDPath(b.ID),
+					"MetaTitle":   b.DisplayTitle(),
+					"OgType":      "article",
+					"Description": metaDescription(b),
 				}); err != nil {
 					errMu.Lock()
 					if firstErr == nil {
@@ -504,4 +599,21 @@ func (g *Generator) copyStaticAssets() error {
 		}
 		return g.write(destPath, content)
 	})
+}
+
+// metaDescription is the one-line summary a search engine or social card shows
+// for a bookmark page: its note if it has one, otherwise the link description.
+func metaDescription(b linkding.Bookmark) string {
+	text := b.DisplayDescription()
+	if b.Notes != "" {
+		text = b.Notes
+	}
+	text = strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
+	if text == "" {
+		text = b.URL
+	}
+	if len(text) > 200 {
+		text = strings.TrimSpace(text[:199]) + "…"
+	}
+	return text
 }
