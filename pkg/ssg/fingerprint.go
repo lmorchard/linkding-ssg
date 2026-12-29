@@ -47,6 +47,7 @@ func (g *Generator) Fingerprint(bookmarks []linkding.Bookmark, extra ...string) 
 func (g *Generator) SiteFingerprint(extra ...string) (string, error) {
 	h := sha256.New()
 	writeField(h, "base-url", g.opts.BaseURL)
+	writeField(h, "site-url", g.opts.SiteURL)
 	writeField(h, "recent-limit", fmt.Sprint(g.opts.RecentLimit))
 	writeField(h, "rss-limit", fmt.Sprint(g.opts.RSSLimit))
 	writeField(h, "site-title", g.opts.SiteTitle)

@@ -1,0 +1,175 @@
+package ssg
+
+import (
+	"encoding/xml"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lmorchard/linkding-ssg/pkg/linkding"
+)
+
+// generateWithSiteURL renders a small site with an absolute origin and returns
+// its output directory.
+func generateWithSiteURL(t *testing.T) string {
+	t.Helper()
+	outDir := filepath.Join(t.TempDir(), "dist")
+	gen, err := NewGenerator(GeneratorOptions{
+		OutputDir:   outDir,
+		PagesDir:    filepath.Join(t.TempDir(), "none"),
+		SiteURL:     "https://links.example.com",
+		SiteTitle:   "Links",
+		RecentLimit: 5,
+	})
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %v", err)
+	}
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	bookmarks := []linkding.Bookmark{
+		{ID: 42, URL: "https://example.com/a", Title: "Alpha", DateCreated: now, TagNames: []string{"go"}},
+		{ID: 1001, URL: "https://example.com/b", Title: "Beta", DateCreated: now.AddDate(0, -1, 0)},
+	}
+	if _, err := gen.Generate(bookmarks, Build{}); err != nil {
+		t.Fatalf("Generate failed: %v", err)
+	}
+	return outDir
+}
+
+func TestGenerate_SitemapListsEveryPage(t *testing.T) {
+	outDir := generateWithSiteURL(t)
+
+	data, err := os.ReadFile(filepath.Join(outDir, "sitemap.xml"))
+	if err != nil {
+		t.Fatalf("sitemap not written: %v", err)
+	}
+	var doc Sitemap
+	if err := xml.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("sitemap is not valid XML: %v", err)
+	}
+
+	locs := make(map[string]bool, len(doc.URLs))
+	for _, u := range doc.URLs {
+		if !strings.HasPrefix(u.Loc, "https://links.example.com/") {
+			t.Errorf("sitemap URL %q is not absolute", u.Loc)
+		}
+		locs[u.Loc] = true
+	}
+	for _, want := range []string{
+		"https://links.example.com/",
+		"https://links.example.com/archive/",
+		"https://links.example.com/tags/",
+		"https://links.example.com/tags/go/",
+		"https://links.example.com/archive/2026/12/",
+		"https://links.example.com/b/000/42/",
+		"https://links.example.com/b/001/1001/",
+	} {
+		if !locs[want] {
+			t.Errorf("sitemap is missing %s", want)
+		}
+	}
+}
+
+func TestGenerate_NoSiteURLWritesNoSitemap(t *testing.T) {
+	outDir := filepath.Join(t.TempDir(), "dist")
+	gen, err := NewGenerator(GeneratorOptions{
+		OutputDir: outDir,
+		PagesDir:  filepath.Join(t.TempDir(), "none"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gen.Generate([]linkding.Bookmark{{ID: 1, URL: "https://e.com", Title: "x", DateCreated: time.Now()}}, Build{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "sitemap.xml")); !os.IsNotExist(err) {
+		t.Error("a sitemap was written without a site URL, so its locations could not be absolute")
+	}
+	robots, err := os.ReadFile(filepath.Join(outDir, "robots.txt"))
+	if err != nil {
+		t.Fatalf("robots.txt not written: %v", err)
+	}
+	if strings.Contains(string(robots), "Sitemap:") {
+		t.Error("robots.txt points at a sitemap that was not written")
+	}
+}
+
+func TestGenerate_RobotsPointsAtSitemap(t *testing.T) {
+	outDir := generateWithSiteURL(t)
+	robots, err := os.ReadFile(filepath.Join(outDir, "robots.txt"))
+	if err != nil {
+		t.Fatalf("robots.txt not written: %v", err)
+	}
+	if want := "Sitemap: https://links.example.com/sitemap.xml"; !strings.Contains(string(robots), want) {
+		t.Errorf("robots.txt lacks %q:\n%s", want, robots)
+	}
+}
+
+func TestGenerate_NotFoundPageIsNoIndex(t *testing.T) {
+	outDir := generateWithSiteURL(t)
+	page, err := os.ReadFile(filepath.Join(outDir, "404.html"))
+	if err != nil {
+		t.Fatalf("404.html not written: %v", err)
+	}
+	if !strings.Contains(string(page), `content="noindex"`) {
+		t.Error("404 page is indexable")
+	}
+	if strings.Contains(string(page), `rel="canonical"`) {
+		t.Error("404 page claims a canonical URL")
+	}
+	if !strings.Contains(string(page), "/search/") {
+		t.Error("404 page offers no way out")
+	}
+}
+
+func TestGenerate_MetaTagsNameThePage(t *testing.T) {
+	outDir := generateWithSiteURL(t)
+
+	page, err := os.ReadFile(filepath.Join(outDir, "b", "000", "42", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(page)
+	for _, want := range []string{
+		`<meta name="description"`,
+		`content="Alpha"`,
+		`<link rel="canonical" href="https://links.example.com/b/000/42/">`,
+		`<meta property="og:type" content="article">`,
+		`<meta property="og:url" content="https://links.example.com/b/000/42/">`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("bookmark page lacks %s", want)
+		}
+	}
+}
+
+func TestGenerate_FeedsCarryAbsoluteSelfLink(t *testing.T) {
+	outDir := generateWithSiteURL(t)
+
+	for _, rel := range []string{"feed.xml", filepath.Join("tags", "go", "feed.xml")} {
+		data, err := os.ReadFile(filepath.Join(outDir, rel))
+		if err != nil {
+			t.Fatalf("%s not written: %v", rel, err)
+		}
+		// The feed must be well-formed, and must name itself and the site
+		// absolutely. Text assertions, because encoding/xml resolves prefixes
+		// to URLs on decode, which the writer's tag cannot mirror.
+		var any struct{}
+		if err := xml.Unmarshal(data, &any); err != nil {
+			t.Fatalf("%s is not valid XML: %v", rel, err)
+		}
+		html := string(data)
+		if !strings.Contains(html, "<link>https://links.example.com/</link>") {
+			t.Errorf("%s channel link is not absolute", rel)
+		}
+		self := "https://links.example.com/" + filepath.ToSlash(rel)
+		if !strings.Contains(html, `xmlns:atom="http://www.w3.org/2005/Atom"`) {
+			t.Errorf("%s omits the atom namespace", rel)
+		}
+		if !strings.Contains(html, `href="`+self+`" rel="self"`) {
+			t.Errorf("%s has no atom:link self reference to %s", rel, self)
+		}
+	}
+}

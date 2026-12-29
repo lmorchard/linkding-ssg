@@ -53,6 +53,7 @@ type TemplateSet struct {
 	BookmarkTemplate  *template.Template
 	SearchTemplate    *template.Template
 	PageTemplate      *template.Template
+	NotFoundTemplate  *template.Template
 }
 
 // NavPage is a lightweight representation of custom pages for navigation links.
@@ -61,7 +62,7 @@ type NavPage struct {
 	Path  string
 }
 
-func funcMap(baseURL string, siteTitle string, snapshotPath func(int64) string) template.FuncMap {
+func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func(int64) string) template.FuncMap {
 	if siteTitle == "" {
 		siteTitle = "Bookmarks"
 	}
@@ -150,13 +151,54 @@ func funcMap(baseURL string, siteTitle string, snapshotPath func(int64) string) 
 			return relURL(rel)
 		},
 		"renderMarkdown": renderNotesMarkdown,
+		// pageMeta renders the head tags a page's data describes: description,
+		// canonical, Open Graph and Twitter. Every page passes URLPath,
+		// MetaTitle, Description and OgType through its template data; without
+		// siteURL the absolute tags are omitted rather than written wrong.
+		"pageMeta": func(data any) template.HTML {
+			m, _ := data.(map[string]any)
+			str := func(key string) string {
+				v, _ := m[key].(string)
+				return v
+			}
+			noindex, _ := m["NoIndex"].(bool)
+
+			title := str("MetaTitle")
+			if title == "" {
+				title = siteTitle
+			}
+			ogType := str("OgType")
+			if ogType == "" {
+				ogType = "website"
+			}
+			description := str("Description")
+
+			var b strings.Builder
+			esc := template.HTMLEscapeString
+			if description != "" {
+				fmt.Fprintf(&b, "<meta name=\"description\" content=\"%s\">\n", esc(description))
+				fmt.Fprintf(&b, "<meta property=\"og:description\" content=\"%s\">\n", esc(description))
+			}
+			if noindex {
+				b.WriteString("<meta name=\"robots\" content=\"noindex\">\n")
+			} else if siteURL != "" {
+				pageURL := strings.TrimRight(siteURL, "/") + relURL(str("URLPath"))
+				fmt.Fprintf(&b, "<link rel=\"canonical\" href=\"%s\">\n", esc(pageURL))
+				fmt.Fprintf(&b, "<meta property=\"og:url\" content=\"%s\">\n", esc(pageURL))
+			}
+			fmt.Fprintf(&b, "<meta property=\"og:type\" content=\"%s\">\n", esc(ogType))
+			fmt.Fprintf(&b, "<meta property=\"og:site_name\" content=\"%s\">\n", esc(siteTitle))
+			fmt.Fprintf(&b, "<meta property=\"og:title\" content=\"%s\">\n", esc(title))
+			b.WriteString("<meta name=\"twitter:card\" content=\"summary\">\n")
+			return template.HTML(b.String())
+		},
 	}
 }
 
 // LoadTemplates loads templates from overrideDir if provided/existing, or embedded FS.
 // snapshotPath resolves a bookmark ID to the site-relative path of its downloaded
 // archived snapshot, or "" when there is none; templates reach it as snapshotURL.
-func LoadTemplates(overrideDir string, baseURL string, siteTitle string, pages []NavPage, snapshotPath func(int64) string) (*TemplateSet, error) {
+func LoadTemplates(overrideDir string, baseURL string, siteURL string, siteTitle string, pages []NavPage, snapshotPath func(int64) string) (*TemplateSet, error) {
 	useDisk := false
 	if overrideDir != "" {
 		if stat, err := os.Stat(overrideDir); err == nil && stat.IsDir() {
@@ -176,7 +218,7 @@ func LoadTemplates(overrideDir string, baseURL string, siteTitle string, pages [
 	}
 
 	parseOne := func(name string, files ...string) (*template.Template, error) {
-		funcs := funcMap(baseURL, siteTitle, snapshotPath)
+		funcs := funcMap(baseURL, siteURL, siteTitle, snapshotPath)
 		funcs["sitePages"] = func() []NavPage {
 			return pages
 		}
@@ -233,6 +275,11 @@ func LoadTemplates(overrideDir string, baseURL string, siteTitle string, pages [
 		return nil, err
 	}
 
+	notFoundTmpl, err := parseOne("404.html", "base.html", "bookmark_card.html", "404.html")
+	if err != nil {
+		return nil, err
+	}
+
 	return &TemplateSet{
 		IndexTemplate:     indexTmpl,
 		ArchiveTemplate:   archiveTmpl,
@@ -242,5 +289,6 @@ func LoadTemplates(overrideDir string, baseURL string, siteTitle string, pages [
 		BookmarkTemplate:  bookmarkTmpl,
 		SearchTemplate:    searchTmpl,
 		PageTemplate:      pageTmpl,
+		NotFoundTemplate:  notFoundTmpl,
 	}, nil
 }
