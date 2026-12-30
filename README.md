@@ -117,6 +117,15 @@ itself is newer than the recheck window, or when its last "no snapshot" answer i
 older than the recheck window (`--snapshot-recheck`, 24h by default,
 `LINKDING_SNAPSHOT_RECHECK`).
 
+A whole collection's answers are recorded at nearly the same moment, so they
+also age out together. `--snapshot-probe-budget` (default 3000,
+`LINKDING_SNAPSHOT_PROBE_BUDGET`) caps how many aged-out answers one build
+re-probes, taking the oldest first, so the sweep spreads across builds: at the
+default and an hourly-ish schedule of ~12 builds a day, a 31k collection is
+covered in about a day. Bookmarks that must be asked now — new to the cache,
+edited, a failed download to retry, or saved within the recheck window — are
+never deferred. `0` re-probes every aged-out answer in one go.
+
 The recheck window is the price of the cache: archiving does not change a
 bookmark's `date_modified`, so a snapshot made for a bookmark that the cache
 already recorded as unarchived shows up within that window rather than
@@ -266,6 +275,7 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--download-assets` | `LINKDING_DOWNLOAD_ASSETS` | `false` | Download archived bookmark snapshots (SingleFile/PDF) into the site (`build`, `sync`) |
 | `--snapshot-recheck` | `LINKDING_SNAPSHOT_RECHECK` | `24h` | How long the probe cache trusts a "no snapshot" answer; `0` asks every build (`build`, `sync`) |
 | `--probe-cache` | `LINKDING_PROBE_CACHE` | `""` | Probe cache file; empty derives it from the snapshot path, `off` disables it (`build`, `sync`) |
+| `--snapshot-probe-budget` | `LINKDING_SNAPSHOT_PROBE_BUDGET` | `3000` | Aged-out answers to re-probe per build, oldest first; `0` re-probes all (`build`, `sync`) |
 | `--concurrency` | `LINKDING_CONCURRENCY` | System CPU count | Number of parallel worker goroutines |
 | `--pagefind-path` | `LINKDING_PAGEFIND_PATH` | Embedded standalone binary | Path to pagefind executable |
 | `--index` | `LINKDING_AUTO_INDEX` | `false` | Run Pagefind indexer after build |
