@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/lmorchard/linkding-ssg/pkg/linkding"
 )
@@ -21,6 +22,14 @@ type SnapshotOptions struct {
 	OutputDir   string
 	Client      *linkding.Client
 	Concurrency int
+	// ProbeCache remembers previous "no snapshot" answers so a build does not
+	// re-ask about the whole collection. Nil probes every bookmark.
+	ProbeCache *ProbeCache
+	// Recheck is how long a "no snapshot" answer is trusted. Zero disables the
+	// cache's effect, so every bookmark is asked on every build.
+	Recheck time.Duration
+	// Now is the clock; tests set it, production leaves it nil.
+	Now func() time.Time
 }
 
 // snapshotExtensions are what the asset API can serve, in the order a cached
@@ -75,16 +84,30 @@ func SyncSnapshots(ctx context.Context, bookmarks []linkding.Bookmark, opts Snap
 		return local, nil
 	}
 
+	now := time.Now
+	if opts.Now != nil {
+		now = opts.Now
+	}
+
 	pending := make([]linkding.Bookmark, 0, len(bookmarks))
+	skipped := 0
 	for _, b := range bookmarks {
 		if rel := cachedSnapshotPath(opts.OutputDir, b.ID); rel != "" {
 			local[b.ID] = rel
-		} else {
-			pending = append(pending, b)
+			continue
 		}
+		if !opts.ProbeCache.ShouldProbe(b, now(), opts.Recheck) {
+			skipped++
+			continue
+		}
+		pending = append(pending, b)
 	}
 	cached := len(local)
+	opts.ProbeCache.Prune(bookmarks)
 	if len(pending) == 0 {
+		if err := opts.ProbeCache.Save(); err != nil {
+			log.Printf("Warning: %v", err)
+		}
 		if cached > 0 {
 			log.Printf("All %d archived snapshots already cached in %s.", cached, filepath.Join(opts.OutputDir, "static", "snapshots"))
 		}
@@ -99,7 +122,8 @@ func SyncSnapshots(ctx context.Context, bookmarks []linkding.Bookmark, opts Snap
 		concurrency = len(pending)
 	}
 
-	log.Printf("Checking %d bookmarks for archived snapshots (using %d workers)...", len(pending), concurrency)
+	log.Printf("Checking %d bookmarks for archived snapshots (using %d workers, %d skipped by the probe cache)...",
+		len(pending), concurrency, skipped)
 
 	ch := make(chan linkding.Bookmark, len(pending))
 	for _, b := range pending {
@@ -122,16 +146,24 @@ func SyncSnapshots(ctx context.Context, bookmarks []linkding.Bookmark, opts Snap
 				default:
 				}
 
-				rel, downloadedNow, err := downloadSnapshot(ctx, b.ID, opts)
+				rel, found, err := downloadSnapshot(ctx, b.ID, opts)
 				switch {
 				case err != nil:
+					// A failed probe is not an answer: ask again next build.
 					atomic.AddUint64(&failed, 1)
 					log.Printf("Warning: snapshot for bookmark %d: %v", b.ID, err)
-				case !downloadedNow:
+					mu.Lock()
+					opts.ProbeCache.Forget(b.ID)
+					mu.Unlock()
+				case !found:
 					atomic.AddUint64(&absent, 1)
+					mu.Lock()
+					opts.ProbeCache.Record(b, false, now())
+					mu.Unlock()
 				default:
 					atomic.AddUint64(&downloaded, 1)
 					mu.Lock()
+					opts.ProbeCache.Record(b, true, now())
 					local[b.ID] = rel
 					mu.Unlock()
 				}
@@ -140,8 +172,12 @@ func SyncSnapshots(ctx context.Context, bookmarks []linkding.Bookmark, opts Snap
 	}
 	wg.Wait()
 
-	log.Printf("Snapshot sync complete: %d downloaded, %d already cached, %d without a snapshot, %d failed.",
-		downloaded, cached, absent, failed)
+	if err := opts.ProbeCache.Save(); err != nil {
+		log.Printf("Warning: %v", err)
+	}
+
+	log.Printf("Snapshot sync complete: %d downloaded, %d already cached, %d without a snapshot, %d skipped by the probe cache, %d failed.",
+		downloaded, cached, absent, skipped, failed)
 	return local, nil
 }
 

@@ -22,6 +22,9 @@ type snapshotAPI struct {
 	assets    map[int64][]linkding.BookmarkAsset
 	lists     atomic.Int64
 	downloads atomic.Int64
+	// failDownloads makes the download endpoint answer 500, so a test can cover
+	// a snapshot that exists but cannot be fetched.
+	failDownloads bool
 }
 
 func (api *snapshotAPI) handler(t *testing.T) http.Handler {
@@ -49,11 +52,28 @@ func (api *snapshotAPI) handler(t *testing.T) http.Handler {
 		}
 		if len(parts) == 6 && parts[5] == "download" {
 			api.downloads.Add(1)
+			if api.failDownloads {
+				http.Error(w, "Server error", http.StatusInternalServerError)
+				return
+			}
 			_, _ = w.Write([]byte("snapshot-" + parts[4]))
 			return
 		}
 		http.Error(w, "Not found", http.StatusNotFound)
 	})
+}
+
+// snapshotClient points a client at a fake asset API, closing its server when
+// the test ends.
+func snapshotClient(t *testing.T, api *snapshotAPI) *linkding.Client {
+	t.Helper()
+	server := httptest.NewServer(api.handler(t))
+	t.Cleanup(server.Close)
+	client, err := linkding.NewClient(linkding.ClientOptions{BaseURL: server.URL, Token: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }
 
 func snapshotBookmarks() []linkding.Bookmark {

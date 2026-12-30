@@ -106,9 +106,26 @@ Snapshots are fetched from the server recorded in the snapshot's `server_url`,
 stored under `dist/static/snapshots/`, and reused on later builds when they are
 already present. The snapshot set is a build input: it joins the build
 fingerprint, so a snapshot that appears later (even for a bookmark older than the
-incremental window) triggers a rebuild and its link shows up. Every build with
-the flag probes each bookmark, so a full collection costs one API call per
-bookmark per run. If you ejected templates earlier, the link appears
+incremental window) triggers a rebuild and its link shows up.
+
+Linkding has no bulk asset endpoint, so finding a snapshot costs one API request
+per bookmark. A build therefore keeps a probe cache next to the snapshot file
+(`data/.snapshot-probe-cache.json`) recording which bookmarks it already asked
+about. A bookmark is asked again when it is new to the cache, when it was edited,
+when a snapshot was found but the file is missing (a retry), when the bookmark
+itself is newer than the recheck window, or when its last "no snapshot" answer is
+older than the recheck window (`--snapshot-recheck`, 24h by default,
+`LINKDING_SNAPSHOT_RECHECK`).
+
+The recheck window is the price of the cache: archiving does not change a
+bookmark's `date_modified`, so a snapshot made for a bookmark that the cache
+already recorded as unarchived shows up within that window rather than
+immediately. Bookmarks added or edited within the window are still probed on
+every build, which covers archiving straight after saving a link. To force a
+full recheck — after queuing a batch of archives, say — run with
+`--snapshot-recheck=0`; `--probe-cache off` disables the cache entirely.
+
+If you ejected templates earlier, the link appears
 only after refreshing `data/templates/bookmark_card.html` and
 `data/templates/bookmark.html` from a fresh `eject`.
 
@@ -247,6 +264,8 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--pages-dir` | `LINKDING_PAGES_DIR` | `data/pages` | Custom markdown pages directory |
 | `--asset-dirs` | `LINKDING_ASSET_DIRS` | `""` | Comma-separated paths to local favicons/previews |
 | `--download-assets` | `LINKDING_DOWNLOAD_ASSETS` | `false` | Download archived bookmark snapshots (SingleFile/PDF) into the site (`build`, `sync`) |
+| `--snapshot-recheck` | `LINKDING_SNAPSHOT_RECHECK` | `24h` | How long the probe cache trusts a "no snapshot" answer; `0` asks every build (`build`, `sync`) |
+| `--probe-cache` | `LINKDING_PROBE_CACHE` | `""` | Probe cache file; empty derives it from the snapshot path, `off` disables it (`build`, `sync`) |
 | `--concurrency` | `LINKDING_CONCURRENCY` | System CPU count | Number of parallel worker goroutines |
 | `--pagefind-path` | `LINKDING_PAGEFIND_PATH` | Embedded standalone binary | Path to pagefind executable |
 | `--index` | `LINKDING_AUTO_INDEX` | `false` | Run Pagefind indexer after build |
