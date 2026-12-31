@@ -250,15 +250,44 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 		}
 	}
 
-	// 6. Render Tags index (tags/index.html)
-	log.Printf("Rendering tag directory (%d tags)...", len(idx.Tags))
-	if err := g.renderFile(filepath.Join("tags", "index.html"), g.templates.TagsTemplate, map[string]any{
-		"Tags":        idx.Tags,
-		"URLPath":     "tags/",
-		"OgType":      "website",
-		"Description": fmt.Sprintf("%d tags across the bookmark collection.", len(idx.Tags)),
-	}); err != nil {
-		return Rendered{}, fmt.Errorf("rendering tags: %w", err)
+	// 6. Render the tag directory. The vocabulary is unbounded, so it is split
+	// across pages; every page carries the letter legend pointing at whichever
+	// page a letter starts on.
+	indexPages := tagIndexPageCount(len(idx.Tags))
+	letters := buildTagLetterLinks(idx.Tags)
+	log.Printf("Rendering tag directory (%d tags across %d pages)...", len(idx.Tags), indexPages)
+	for page := 1; page <= indexPages; page++ {
+		start := (page - 1) * tagIndexPageSize
+		end := start + tagIndexPageSize
+		if end > len(idx.Tags) {
+			end = len(idx.Tags)
+		}
+		var slice []*TagBucket
+		if start < len(idx.Tags) {
+			slice = idx.Tags[start:end]
+		}
+		urlPath := tagIndexPath(page)
+		data := map[string]any{
+			"Tags":        slice,
+			"Groups":      groupTagsByLetter(slice),
+			"Letters":     letters,
+			"Page":        page,
+			"TotalPages":  indexPages,
+			"URLPath":     urlPath,
+			"OgType":      "website",
+			"Description": fmt.Sprintf("%d tags across the bookmark collection.", len(idx.Tags)),
+			"NoIndex":     page > 1,
+		}
+		if page > 1 {
+			data["MetaTitle"] = fmt.Sprintf("%s - Tags (page %d)", g.opts.SiteTitle, page)
+			data["PrevPath"] = tagIndexPath(page - 1)
+		}
+		if page < indexPages {
+			data["NextPath"] = tagIndexPath(page + 1)
+		}
+		if err := g.renderFile(filepath.Join(filepath.FromSlash(urlPath), "index.html"), g.templates.TagsTemplate, data); err != nil {
+			return Rendered{}, fmt.Errorf("rendering tag directory page %d: %w", page, err)
+		}
 	}
 
 	log.Printf("Rendering %d tag detail pages and RSS feeds (using %d workers)...", len(sel.Tags), g.opts.Concurrency)

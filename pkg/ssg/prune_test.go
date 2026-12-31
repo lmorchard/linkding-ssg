@@ -1,6 +1,7 @@
 package ssg
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,4 +74,43 @@ func TestGenerate_IncrementalBuildKeepsPagesItDoesNotRender(t *testing.T) {
 	}
 	requirePath(t, outDir, "b/000/2/index.html", true)
 	requirePath(t, outDir, "tags/beta/index.html", true)
+}
+
+// A vocabulary that shrinks must not leave later directory pages behind.
+func TestPrune_RemovesStaleTagDirectoryPages(t *testing.T) {
+	out := t.TempDir()
+	stale := filepath.Join(out, "tags-index", "page", "7")
+	if err := os.MkdirAll(stale, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stale, "index.html"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(out, "tags-index", "page", "2")
+	if err := os.MkdirAll(kept, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	gen, err := NewGenerator(GeneratorOptions{OutputDir: out, PagesDir: filepath.Join(t.TempDir(), "none")})
+	if err != nil {
+		t.Fatalf("NewGenerator: %v", err)
+	}
+	// 1001 tags needs two pages, so page 2 stays and page 7 goes.
+	tags := make([]*TagBucket, 0, tagIndexPageSize+1)
+	for i := range tagIndexPageSize + 1 {
+		tags = append(tags, &TagBucket{Name: fmt.Sprintf("t%05d", i)})
+	}
+	pruned, err := gen.pruneStale(Selection{Tags: tags})
+	if err != nil {
+		t.Fatalf("prunePages: %v", err)
+	}
+	if pruned != 1 {
+		t.Errorf("pruned %d directories, want 1", pruned)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Error("stale directory page 7 survived")
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("live directory page 2 was removed: %v", err)
+	}
 }

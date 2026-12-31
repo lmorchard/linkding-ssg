@@ -38,7 +38,9 @@ func SitemapEntries(idx *ArchiveIndex, pages []CustomPage) ([]SitemapURL, error)
 
 	add("", "")
 	add("archive/", "")
-	add("tags/", "")
+	for page := 1; page <= tagIndexPageCount(len(idx.Tags)); page++ {
+		add(tagIndexPath(page), "")
+	}
 	for _, y := range idx.Years {
 		for _, m := range y.Months {
 			add(m.Path, "")
