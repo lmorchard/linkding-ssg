@@ -453,22 +453,53 @@ func (g *Generator) renderTagsParallel(tags []*TagBucket) error {
 			defer wg.Done()
 			for tag := range ch {
 				tagSlug := SafeTagSlug(tag.Name)
-				tagPath := filepath.Join("tags", tagSlug, "index.html")
-				if err := g.renderFile(tagPath, g.templates.TagDetailTemplate, map[string]any{
-					"Tag":       tag,
-					"RSSLimit":  g.opts.RSSLimit,
-					"URLPath":   fmt.Sprintf("tags/%s/", tagSlug),
-					"MetaTitle": fmt.Sprintf("%s - #%s", g.opts.SiteTitle, tag.Name),
-					"OgType":    "website",
-					"Description": fmt.Sprintf("%d bookmarks tagged #%s.",
-						len(tag.Bookmarks), tag.Name),
-				}); err != nil {
-					errMu.Lock()
-					if firstErr == nil {
-						firstErr = fmt.Errorf("rendering tag %s: %w", tag.Name, err)
+				total := tagPageCount(len(tag.Bookmarks))
+
+				// A tag can hold thousands of bookmarks, so it is split across
+				// pages; the first keeps the tag's own path.
+				for page := 1; page <= total; page++ {
+					start := (page - 1) * tagPageSize
+					end := start + tagPageSize
+					if end > len(tag.Bookmarks) {
+						end = len(tag.Bookmarks)
 					}
-					errMu.Unlock()
-					return
+					var slice []linkding.Bookmark
+					if start < len(tag.Bookmarks) {
+						slice = tag.Bookmarks[start:end]
+					}
+
+					urlPath := tagPagePath(tagSlug, page)
+					data := map[string]any{
+						"Tag":         tag,
+						"Bookmarks":   slice,
+						"Page":        page,
+						"TotalPages":  total,
+						"RSSLimit":    g.opts.RSSLimit,
+						"URLPath":     urlPath,
+						"FeedPath":    fmt.Sprintf("tags/%s/feed.xml", tagSlug),
+						"MetaTitle":   fmt.Sprintf("%s - #%s", g.opts.SiteTitle, tag.Name),
+						"OgType":      "website",
+						"Description": fmt.Sprintf("%d bookmarks tagged #%s.", len(tag.Bookmarks), tag.Name),
+						"NoIndex":     page > 1,
+					}
+					if page > 1 {
+						data["MetaTitle"] = fmt.Sprintf("%s - #%s (page %d)", g.opts.SiteTitle, tag.Name, page)
+					}
+					if page > 1 {
+						data["PrevPath"] = tagPagePath(tagSlug, page-1)
+					}
+					if page < total {
+						data["NextPath"] = tagPagePath(tagSlug, page+1)
+					}
+
+					if err := g.renderFile(filepath.Join(filepath.FromSlash(urlPath), "index.html"), g.templates.TagDetailTemplate, data); err != nil {
+						errMu.Lock()
+						if firstErr == nil {
+							firstErr = fmt.Errorf("rendering tag %s page %d: %w", tag.Name, page, err)
+						}
+						errMu.Unlock()
+						return
+					}
 				}
 
 				// Tag RSS feed (tags/{tag}/feed.xml)

@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{block "title" .}}{{siteTitle}}{{end}}</title>
   {{pageMeta .}}
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  {{/* Fonts are self-hosted under /static/fonts, so no third-party origin is
+       contacted and the CSP can stay 'self'. */}}
+  <link rel="preload" href="{{relURL "static/fonts/bitter-latin-var.woff2"}}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{relURL "static/fonts/jetbrains-mono-latin-var.woff2"}}" as="font" type="font/woff2" crossorigin>
   <link rel="alternate" type="application/rss+xml" title="{{siteTitle}} RSS" href="{{relURL "feed.xml"}}">
   {{favicon}}
   {{block "head" .}}{{end}}

@@ -44,7 +44,10 @@ func SitemapEntries(idx *ArchiveIndex, pages []CustomPage) ([]SitemapURL, error)
 		}
 	}
 	for _, t := range idx.Tags {
-		add(t.Path, "")
+		pages := tagPageCount(len(t.Bookmarks))
+		for page := 1; page <= pages; page++ {
+			add(tagPagePath(SafeTagSlug(t.Name), page), "")
+		}
 	}
 	for _, p := range pages {
 		add(p.Path, "")

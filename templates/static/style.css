@@ -1,8 +1,37 @@
 /* links.lmorchard.com — Outpost Design override & site-specific components */
+
+/* Fonts are self-hosted: two variable faces cover every weight the design uses,
+   so pages need no third-party request and the CSP can be 'self'. */
+@font-face {
+  font-family: 'Bitter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('fonts/bitter-latin-var.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Bitter';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('fonts/bitter-latin-italic-var.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('fonts/jetbrains-mono-latin-var.woff2') format('woff2');
+}
+
 :root {
   /* links.lmorchard.com identifier: cyan */
   --theme-accent: var(--hue-cyan);
   --theme-accent-hover: #ff79c6;
+
+  /* The shared design token (#797593) reaches only 4.25:1 on --base-canvas;
+     this value measures 4.9:1 and is used for dates, counts and URLs. */
+  --theme-text-faint: #8b87a6;
 
   /* Legacy variable mappings for complete template compatibility */
   --font-sans: var(--font-serif);

@@ -1,17 +1,31 @@
-{{define "title"}}{{siteTitle}} - #{{.Tag.Name}}{{end}}
+{{define "title"}}{{siteTitle}} - #{{.Tag.Name}}{{if gt .Page 1}} (page {{.Page}}){{end}}{{end}}
 {{define "head"}}
-<link rel="alternate" type="application/rss+xml" title="{{siteTitle}} - #{{.Tag.Name}} RSS" href="feed.xml">
+<link rel="alternate" type="application/rss+xml" title="{{siteTitle}} - #{{.Tag.Name}} RSS" href="{{relURL .FeedPath}}">
 {{end}}
 
 {{define "content"}}
 <div class="intro-banner">
-  <h1>#{{.Tag.Name}}</h1>
-  <p>{{len .Tag.Bookmarks}} bookmarks tagged with #{{.Tag.Name}} &middot; <a href="feed.xml">RSS Feed</a> &middot; <a href="{{relURL "tags/"}}">&larr; All Tags</a></p>
+  <h1>#{{.Tag.Name}}{{if gt .Page 1}} <small>page {{.Page}}</small>{{end}}</h1>
+  <p>{{len .Tag.Bookmarks}} bookmarks tagged with #{{.Tag.Name}} &middot; <a href="{{relURL .FeedPath}}">RSS Feed</a> &middot; <a href="{{relURL "tags/"}}">&larr; All Tags</a></p>
 </div>
 
+{{template "pagination" .}}
+
 <div class="bookmark-list">
-  {{range .Tag.Bookmarks}}
+  {{range .Bookmarks}}
     {{template "bookmark_card" .}}
   {{end}}
 </div>
+
+{{template "pagination" .}}
+{{end}}
+
+{{define "pagination"}}
+{{if gt .TotalPages 1}}
+<nav class="pagination">
+  {{if .PrevPath}}<a href="{{relURL .PrevPath}}">&larr; Newer</a>{{end}}
+  <span>Page {{.Page}} of {{.TotalPages}}</span>
+  {{if .NextPath}}<a href="{{relURL .NextPath}}">Older &rarr;</a>{{end}}
+</nav>
+{{end}}
 {{end}}
