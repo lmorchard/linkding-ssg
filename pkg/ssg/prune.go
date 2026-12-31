@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 )
 
 // pruneStale removes the page directories a build did not render: permalinks of
@@ -45,6 +46,10 @@ func (g *Generator) pruneStale(sel Selection) (int, error) {
 	for _, t := range sel.Tags {
 		keepTags[filepath.Join("tags", SafeTagSlug(t.Name))] = true
 	}
+	keepTagPages := make(map[string]int, len(sel.Tags))
+	for _, t := range sel.Tags {
+		keepTagPages[SafeTagSlug(t.Name)] = tagPageCount(len(t.Bookmarks))
+	}
 	slugs, err := subdirectories(filepath.Join(g.opts.OutputDir, "tags"))
 	if err != nil {
 		return pruned, err
@@ -52,6 +57,24 @@ func (g *Generator) pruneStale(sel Selection) (int, error) {
 	for _, slug := range slugs {
 		rel := filepath.Join("tags", slug)
 		if keepTags[rel] {
+			// A tag that shrank leaves later pages behind; the first page and the
+			// feed live in the tag's own directory and stay.
+			pageDirs, err := subdirectories(filepath.Join(g.opts.OutputDir, rel, "page"))
+			if err != nil {
+				return pruned, err
+			}
+			for _, dir := range pageDirs {
+				n, err := strconv.Atoi(dir)
+				if err == nil && n >= 2 && n <= keepTagPages[slug] {
+					continue
+				}
+				pageRel := filepath.Join(rel, "page", dir)
+				if err := os.RemoveAll(filepath.Join(g.opts.OutputDir, pageRel)); err != nil {
+					return pruned, fmt.Errorf("removing %s: %w", pageRel, err)
+				}
+				pruned++
+			}
+			removeIfEmpty(filepath.Join(g.opts.OutputDir, rel, "page"))
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(g.opts.OutputDir, rel)); err != nil {
