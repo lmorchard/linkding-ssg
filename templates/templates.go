@@ -85,10 +85,10 @@ func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func
 			return design.OutpostNav("links")
 		},
 		"siteBranding": func() template.HTML {
-			return design.SiteBranding("links", siteTitle, relURL("/"))
+			return template.HTML(localizeAvatar(string(design.SiteBranding("links", siteTitle, relURL("/")))))
 		},
 		"favicon": func() template.HTML {
-			return design.FaviconHTML()
+			return template.HTML(localizeAvatar(string(design.FaviconHTML())))
 		},
 		"relURL": relURL,
 		"siteTitle": func() string {
