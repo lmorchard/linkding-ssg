@@ -1,7 +1,9 @@
 package ssg
 
 import (
+	"bytes"
 	"encoding/xml"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,5 +179,72 @@ func TestGenerate_FeedsCarryAbsoluteSelfLink(t *testing.T) {
 		if !strings.Contains(html, `href="`+self+`" rel="self"`) {
 			t.Errorf("%s has no atom:link self reference to %s", rel, self)
 		}
+	}
+}
+
+func TestGenerate_RequestsNothingFromThirdParties(t *testing.T) {
+	outDir := generateWithSiteURL(t)
+
+	// The design package hardcodes Gravatar for the avatar and every icon size.
+	// One unreplaced reference is one request off-site, so scan every generated
+	// page rather than a sample.
+	var offenders int
+	err := filepath.WalkDir(outDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".html") {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(body), "gravatar.com") {
+			if offenders == 0 {
+				t.Errorf("%s still references gravatar.com", path)
+			}
+			offenders++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking output: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(outDir, "static", "avatar", "avatar.png")); err != nil {
+		t.Errorf("local avatar not published: %v", err)
+	}
+}
+
+func TestGenerate_WritesFaviconICO(t *testing.T) {
+	outDir := generateWithSiteURL(t)
+	ico, err := os.ReadFile(filepath.Join(outDir, "favicon.ico"))
+	if err != nil {
+		t.Fatalf("favicon.ico not written: %v", err)
+	}
+	// Header: reserved 0, type 1 (icon), one image. A PNG served at this path
+	// would fail the type, and a 16-byte header would fail the count.
+	if len(ico) < 22 || ico[0] != 0 || ico[1] != 0 || ico[2] != 1 || ico[3] != 0 || ico[4] != 1 || ico[5] != 0 {
+		t.Fatalf("favicon.ico has no valid ICO header: % x", ico[:min(len(ico), 8)])
+	}
+	payload := ico[22:]
+	if !bytes.HasPrefix(payload, []byte("\x89PNG\r\n\x1a\n")) {
+		t.Error("favicon.ico payload is not the embedded PNG")
+	}
+}
+
+func TestGenerate_SitemapOmitsSearchPage(t *testing.T) {
+	outDir := generateWithSiteURL(t)
+	sitemap, err := os.ReadFile(filepath.Join(outDir, "sitemap.xml"))
+	if err != nil {
+		t.Fatalf("sitemap.xml not written: %v", err)
+	}
+	if strings.Contains(string(sitemap), "/search/") {
+		t.Error("sitemap submits the Pagefind shell, which has no crawlable content")
+	}
+	robots, err := os.ReadFile(filepath.Join(outDir, "robots.txt"))
+	if err != nil {
+		t.Fatalf("robots.txt not written: %v", err)
+	}
+	if !strings.Contains(string(robots), "Disallow: /search/") {
+		t.Errorf("robots.txt does not disallow the search page:\n%s", robots)
 	}
 }

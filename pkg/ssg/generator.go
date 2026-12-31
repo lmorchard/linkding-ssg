@@ -178,6 +178,9 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	if err := g.copyStaticAssets(); err != nil {
 		return Rendered{}, fmt.Errorf("copying static assets: %w", err)
 	}
+	if err := g.writeFavicon(); err != nil {
+		return Rendered{}, fmt.Errorf("writing favicon.ico: %w", err)
+	}
 
 	// 2. Build indexed data structures
 	log.Printf("Indexing %d bookmarks across years, months, and tags...", len(bookmarks))

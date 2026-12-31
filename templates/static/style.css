@@ -47,6 +47,30 @@
   --code-bg: var(--theme-surface-well);
 }
 
+/* No base rule existed, so any link without its own selector fell through to
+   the user agent's #0000EE -- about 2:1 on this canvas, and near-invisible
+   next to the themed nav. Most link styling elsewhere is :hover only, so this
+   is what gives them a resting colour. */
+a {
+  color: var(--link-color);
+  text-decoration-color: color-mix(in oklab, var(--link-color) 55%, transparent);
+  text-underline-offset: 0.15em;
+}
+
+a:visited {
+  color: color-mix(in oklab, var(--link-color) 82%, var(--theme-text-muted));
+}
+
+a:hover {
+  color: var(--link-hover);
+}
+
+a:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 .intro-banner {
   margin-bottom: 2rem;
   padding-bottom: 1rem;

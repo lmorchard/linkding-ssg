@@ -27,7 +27,9 @@ type SitemapURL struct {
 // SitemapEntries lists every page of the site as a path relative to the site
 // root, with the newest modification date that page's content has (zero when
 // unknown). It covers the whole collection, not the scope of one build: a
-// sitemap that omitted the history would be worse than none.
+// sitemap that omitted the history would be worse than none. The search page
+// is deliberately absent: it is a Pagefind shell with no crawlable content, and
+// robots.txt disallows it.
 func SitemapEntries(idx *ArchiveIndex, pages []CustomPage) ([]SitemapURL, error) {
 	var entries []SitemapURL
 	add := func(path, lastmod string) {
@@ -37,7 +39,6 @@ func SitemapEntries(idx *ArchiveIndex, pages []CustomPage) ([]SitemapURL, error)
 	add("", "")
 	add("archive/", "")
 	add("tags/", "")
-	add("search/", "")
 	for _, y := range idx.Years {
 		for _, m := range y.Months {
 			add(m.Path, "")
@@ -91,6 +92,7 @@ func RenderRobots(siteURL string) []byte {
 	var b strings.Builder
 	b.WriteString("User-agent: *\n")
 	b.WriteString("Allow: /\n")
+	b.WriteString("Disallow: /search/\n")
 	if siteURL != "" {
 		fmt.Fprintf(&b, "\nSitemap: %s/sitemap.xml\n", strings.TrimRight(siteURL, "/"))
 	}
