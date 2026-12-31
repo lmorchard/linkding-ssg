@@ -62,7 +62,7 @@ type NavPage struct {
 	Path  string
 }
 
-func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func(int64) string) template.FuncMap {
+func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func(int64) string, assetDims func(string) (int, int, bool)) template.FuncMap {
 	if siteTitle == "" {
 		siteTitle = "Bookmarks"
 	}
@@ -115,6 +115,19 @@ func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func
 		"bookmarkURL": func(id int64) string {
 			shard := id / 1000
 			return relURL(fmt.Sprintf("b/%03d/%d/", shard, id))
+		},
+		// Intrinsic size of a cached preview, so the card can reserve the box
+		// before the image loads. Unknown formats yield no attributes rather
+		// than a wrong size.
+		"imageDims": func(rawURL string) template.HTMLAttr {
+			if assetDims == nil {
+				return ""
+			}
+			w, h, ok := assetDims(rawURL)
+			if !ok {
+				return ""
+			}
+			return template.HTMLAttr(fmt.Sprintf(` width="%d" height="%d"`, w, h))
 		},
 		"assetURL": func(rawURL string) string {
 			if rawURL == "" {
@@ -198,7 +211,7 @@ func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func
 // LoadTemplates loads templates from overrideDir if provided/existing, or embedded FS.
 // snapshotPath resolves a bookmark ID to the site-relative path of its downloaded
 // archived snapshot, or "" when there is none; templates reach it as snapshotURL.
-func LoadTemplates(overrideDir string, baseURL string, siteURL string, siteTitle string, pages []NavPage, snapshotPath func(int64) string) (*TemplateSet, error) {
+func LoadTemplates(overrideDir string, baseURL string, siteURL string, siteTitle string, pages []NavPage, snapshotPath func(int64) string, assetDims func(string) (int, int, bool)) (*TemplateSet, error) {
 	useDisk := false
 	if overrideDir != "" {
 		if stat, err := os.Stat(overrideDir); err == nil && stat.IsDir() {
@@ -218,7 +231,7 @@ func LoadTemplates(overrideDir string, baseURL string, siteURL string, siteTitle
 	}
 
 	parseOne := func(name string, files ...string) (*template.Template, error) {
-		funcs := funcMap(baseURL, siteURL, siteTitle, snapshotPath)
+		funcs := funcMap(baseURL, siteURL, siteTitle, snapshotPath, assetDims)
 		funcs["sitePages"] = func() []NavPage {
 			return pages
 		}

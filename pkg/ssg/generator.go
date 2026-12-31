@@ -49,6 +49,9 @@ type Generator struct {
 
 	written   atomic.Uint64
 	unchanged atomic.Uint64
+
+	// dims memoises preview image sizes; rendering runs on many goroutines.
+	dims sync.Map
 }
 
 // NewGenerator initializes a new Generator.
@@ -110,7 +113,7 @@ func NewGenerator(opts GeneratorOptions) (*Generator, error) {
 		snapshots: make(map[int64]string),
 	}
 
-	tmplSet, err := templates.LoadTemplates(opts.TemplatesDir, opts.BaseURL, opts.SiteURL, opts.SiteTitle, navPages, g.snapshotPath)
+	tmplSet, err := templates.LoadTemplates(opts.TemplatesDir, opts.BaseURL, opts.SiteURL, opts.SiteTitle, navPages, g.snapshotPath, g.previewDims)
 	if err != nil {
 		return nil, fmt.Errorf("loading templates: %w", err)
 	}

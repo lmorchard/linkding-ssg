@@ -3,6 +3,8 @@ package ssg
 import (
 	"bytes"
 	"encoding/xml"
+	"image"
+	png "image/png"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -247,4 +249,57 @@ func TestGenerate_SitemapOmitsSearchPage(t *testing.T) {
 	if !strings.Contains(string(robots), "Disallow: /search/") {
 		t.Errorf("robots.txt does not disallow the search page:\n%s", robots)
 	}
+}
+
+func TestGenerate_PreviewImageCarriesItsSize(t *testing.T) {
+	outDir := filepath.Join(t.TempDir(), "dist")
+
+	// A real 3x2 PNG on disk, at the path the card's src resolves to, so the
+	// assertion is against the decoder rather than a hand-written number.
+	img := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encoding test png: %v", err)
+	}
+	const previewURL = "https://example.com/preview.png"
+	rel := ShardedAssetPath(previewURL)
+	assetPath := filepath.Join(outDir, rel)
+	if err := os.MkdirAll(filepath.Dir(assetPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(assetPath, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gen, err := NewGenerator(GeneratorOptions{OutputDir: outDir, PagesDir: filepath.Join(t.TempDir(), "none"), RecentLimit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bookmarks := []linkding.Bookmark{{
+		ID: 42, URL: "https://example.com/a", Title: "A", PreviewImageURL: previewURL,
+		DateCreated: time.Date(2025, 4, 15, 14, 0, 0, 0, time.UTC),
+	}}
+	if _, err := gen.Generate(bookmarks, Build{}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+
+	page, err := os.ReadFile(filepath.Join(outDir, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), `width="3" height="2"`) {
+		t.Errorf("preview image carries no intrinsic size; without it the card shifts as the image loads:\n%s",
+			firstMatch(string(page), `alt=""`))
+	}
+}
+
+// firstMatch returns a window around the first occurrence of marker, for a
+// readable failure message.
+func firstMatch(s, marker string) string {
+	i := strings.Index(s, marker)
+	if i < 0 {
+		return "(marker not found)"
+	}
+	end := min(len(s), i+120)
+	return s[max(0, i-60):end]
 }
