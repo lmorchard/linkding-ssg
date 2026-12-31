@@ -284,3 +284,133 @@ func TestLoadProbeCache_RoundTrips(t *testing.T) {
 		t.Errorf("a recorded miss inside the recheck window is probed again")
 	}
 }
+
+// TestSyncSnapshots_ProbeBudgetSpreadsTheSweep covers the spike the budget
+// exists to remove: when a whole collection's answers age out together, one
+// build must not take them all on.
+func TestSyncSnapshots_ProbeBudgetSpreadsTheSweep(t *testing.T) {
+	now := time.Now()
+	api := &snapshotAPI{assets: map[int64][]linkding.BookmarkAsset{}}
+	client := snapshotClient(t, api)
+	cachePath := filepath.Join(t.TempDir(), "probe.json")
+	out := t.TempDir()
+	bookmarks := probeBookmarks(now)
+	if _, err := SyncSnapshots(context.Background(), bookmarks, SnapshotOptions{
+		OutputDir:  out,
+		Client:     client,
+		ProbeCache: newProbeCache(t, cachePath),
+		Recheck:    24 * time.Hour,
+		Now:        func() time.Time { return now },
+	}); err != nil {
+		t.Fatalf("first SyncSnapshots: %v", err)
+	}
+
+	// The answers age out together.
+	later := now.Add(25 * time.Hour)
+	opts := SnapshotOptions{
+		OutputDir:   out,
+		Client:      client,
+		ProbeCache:  newProbeCache(t, cachePath),
+		Recheck:     24 * time.Hour,
+		ProbeBudget: 1,
+		Now:         func() time.Time { return later },
+	}
+	before := api.lists.Load()
+	if _, err := SyncSnapshots(context.Background(), bookmarks, opts); err != nil {
+		t.Fatalf("budgeted run: %v", err)
+	}
+	if got := api.lists.Load() - before; got != 1 {
+		t.Errorf("budgeted run probed %d bookmarks, want 1", got)
+	}
+
+	// The next build takes the remaining one, so a sweep always progresses.
+	opts.ProbeCache = newProbeCache(t, cachePath)
+	before = api.lists.Load()
+	if _, err := SyncSnapshots(context.Background(), bookmarks, opts); err != nil {
+		t.Fatalf("second budgeted run: %v", err)
+	}
+	if got := api.lists.Load() - before; got != 1 {
+		t.Errorf("second budgeted run probed %d bookmarks, want 1", got)
+	}
+	opts.ProbeCache = newProbeCache(t, cachePath)
+	before = api.lists.Load()
+	if _, err := SyncSnapshots(context.Background(), bookmarks, opts); err != nil {
+		t.Fatalf("third budgeted run: %v", err)
+	}
+	if got := api.lists.Load() - before; got != 0 {
+		t.Errorf("sweep repeated work: %d probes after every answer was refreshed, want 0", got)
+	}
+}
+
+// TestSyncSnapshots_ProbeBudgetNeverDefersNewBookmarks keeps the guarantees the
+// budget must not touch: a bookmark the cache has never seen is always probed,
+// so a cold start and a newly saved link are not queued behind the sweep.
+func TestSyncSnapshots_ProbeBudgetNeverDefersNewBookmarks(t *testing.T) {
+	now := time.Now()
+	api := &snapshotAPI{assets: map[int64][]linkding.BookmarkAsset{}}
+	client := snapshotClient(t, api)
+	bookmarks := probeBookmarks(now)
+
+	if _, err := SyncSnapshots(context.Background(), bookmarks, SnapshotOptions{
+		OutputDir:   t.TempDir(),
+		Client:      client,
+		ProbeCache:  newProbeCache(t, filepath.Join(t.TempDir(), "probe.json")),
+		Recheck:     24 * time.Hour,
+		ProbeBudget: 1,
+		Now:         func() time.Time { return now },
+	}); err != nil {
+		t.Fatalf("cold SyncSnapshots: %v", err)
+	}
+	if got := api.lists.Load(); got != int64(len(bookmarks)) {
+		t.Errorf("cold start with a budget probed %d bookmarks, want %d", got, len(bookmarks))
+	}
+}
+
+// TestSyncSnapshots_ProbeBudgetAlwaysRechecksRecentBookmarks covers the case the
+// budget could silently break: a link saved minutes ago and archived right after
+// is re-probed on every build, even when the budget is spent on older answers.
+func TestSyncSnapshots_ProbeBudgetAlwaysRechecksRecentBookmarks(t *testing.T) {
+	now := time.Now()
+	api := &snapshotAPI{assets: map[int64][]linkding.BookmarkAsset{}}
+	client := snapshotClient(t, api)
+	cachePath := filepath.Join(t.TempDir(), "probe.json")
+	out := t.TempDir()
+	old := probeBookmarks(now)
+
+	cache := newProbeCache(t, cachePath)
+	if _, err := SyncSnapshots(context.Background(), old, SnapshotOptions{
+		OutputDir:  out,
+		Client:     client,
+		ProbeCache: cache,
+		Recheck:    24 * time.Hour,
+		Now:        func() time.Time { return now },
+	}); err != nil {
+		t.Fatalf("first SyncSnapshots: %v", err)
+	}
+
+	// A link saved in the last hour, already asked about once an hour ago, next
+	// to the two answers that just aged out.
+	later := now.Add(25 * time.Hour)
+	fresh := linkding.Bookmark{ID: 9, DateAdded: later.Add(-time.Hour), DateModified: later.Add(-time.Hour)}
+	cache = newProbeCache(t, cachePath)
+	cache.Record(fresh, false, later.Add(-time.Hour))
+	if err := cache.Save(); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	opts := SnapshotOptions{
+		OutputDir:   out,
+		Client:      client,
+		ProbeCache:  newProbeCache(t, cachePath),
+		Recheck:     24 * time.Hour,
+		ProbeBudget: 1,
+		Now:         func() time.Time { return later },
+	}
+	before := api.lists.Load()
+	if _, err := SyncSnapshots(context.Background(), append(append([]linkding.Bookmark{}, old...), fresh), opts); err != nil {
+		t.Fatalf("budgeted SyncSnapshots: %v", err)
+	}
+	if got := api.lists.Load() - before; got != 2 {
+		t.Errorf("budgeted run probed %d bookmarks, want 2 (the recent bookmark plus one due answer)", got)
+	}
+}

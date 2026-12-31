@@ -28,6 +28,10 @@ type SnapshotOptions struct {
 	// Recheck is how long a "no snapshot" answer is trusted. Zero disables the
 	// cache's effect, so every bookmark is asked on every build.
 	Recheck time.Duration
+	// ProbeBudget caps how many bookmarks whose answer aged out are re-probed in
+	// one run, oldest answer first, so a full sweep is spread across builds
+	// instead of arriving as one spike. Zero probes every due bookmark.
+	ProbeBudget int
 	// Now is the clock; tests set it, production leaves it nil.
 	Now func() time.Time
 }
@@ -89,18 +93,41 @@ func SyncSnapshots(ctx context.Context, bookmarks []linkding.Bookmark, opts Snap
 		now = opts.Now
 	}
 
+	// Bookmarks that must be asked now are never deferred. Aged-out answers are
+	// only rechecked up to the budget, oldest first, so the sweep is spread over
+	// builds: all of a large collection's answers expire at the same moment.
 	pending := make([]linkding.Bookmark, 0, len(bookmarks))
+	type dueProbe struct {
+		bookmark linkding.Bookmark
+		since    time.Time
+	}
+	var due []dueProbe
 	skipped := 0
 	for _, b := range bookmarks {
 		if rel := cachedSnapshotPath(opts.OutputDir, b.ID); rel != "" {
 			local[b.ID] = rel
 			continue
 		}
-		if !opts.ProbeCache.ShouldProbe(b, now(), opts.Recheck) {
+		switch reason, since := opts.ProbeCache.Reason(b, now(), opts.Recheck); reason {
+		case ProbeNow:
+			pending = append(pending, b)
+		case ProbeDue:
+			due = append(due, dueProbe{bookmark: b, since: since})
+		default:
 			skipped++
-			continue
 		}
-		pending = append(pending, b)
+	}
+
+	deferred := 0
+	if len(due) > 0 {
+		slices.SortFunc(due, func(a, b dueProbe) int { return a.since.Compare(b.since) })
+		if opts.ProbeBudget > 0 && len(due) > opts.ProbeBudget {
+			deferred = len(due) - opts.ProbeBudget
+			due = due[:opts.ProbeBudget]
+		}
+		for _, d := range due {
+			pending = append(pending, d.bookmark)
+		}
 	}
 	cached := len(local)
 	opts.ProbeCache.Prune(bookmarks)
@@ -122,8 +149,8 @@ func SyncSnapshots(ctx context.Context, bookmarks []linkding.Bookmark, opts Snap
 		concurrency = len(pending)
 	}
 
-	log.Printf("Checking %d bookmarks for archived snapshots (using %d workers, %d skipped by the probe cache)...",
-		len(pending), concurrency, skipped)
+	log.Printf("Checking %d bookmarks for archived snapshots (using %d workers, %d skipped by the probe cache, %d due answers deferred by the probe budget)...",
+		len(pending), concurrency, skipped, deferred)
 
 	ch := make(chan linkding.Bookmark, len(pending))
 	for _, b := range pending {
@@ -176,8 +203,8 @@ func SyncSnapshots(ctx context.Context, bookmarks []linkding.Bookmark, opts Snap
 		log.Printf("Warning: %v", err)
 	}
 
-	log.Printf("Snapshot sync complete: %d downloaded, %d already cached, %d without a snapshot, %d skipped by the probe cache, %d failed.",
-		downloaded, cached, absent, skipped, failed)
+	log.Printf("Snapshot sync complete: %d downloaded, %d already cached, %d without a snapshot, %d skipped by the probe cache, %d deferred, %d failed.",
+		downloaded, cached, absent, skipped, deferred, failed)
 	return local, nil
 }
 

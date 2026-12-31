@@ -74,26 +74,52 @@ func (c *ProbeCache) Len() int {
 // window (a fresh bookmark may be archived at any moment), or when its "no
 // snapshot" answer is older than the recheck window.
 func (c *ProbeCache) ShouldProbe(b linkding.Bookmark, now time.Time, recheck time.Duration) bool {
+	reason, _ := c.Reason(b, now, recheck)
+	return reason != ProbeSkip
+}
+
+// ProbeReason says why a bookmark is or is not asked for a snapshot.
+type ProbeReason int
+
+const (
+	// ProbeSkip means the cached answer still stands.
+	ProbeSkip ProbeReason = iota
+	// ProbeNow means the answer cannot be trusted for this bookmark: it is new
+	// to the cache, was edited, a snapshot was seen but its file is missing, or
+	// it was saved too recently to assume it has no archive yet. These are never
+	// deferred, so a new bookmark or a retry is never pushed back.
+	ProbeNow
+	// ProbeDue means a "no snapshot" answer aged out. Deferring these is safe,
+	// which is what lets a build cap how many it takes on at once.
+	ProbeDue
+)
+
+// Reason reports whether a bookmark has to be probed, and for a ProbeDue answer
+// when its last answer was recorded, so the caller can take the oldest first.
+func (c *ProbeCache) Reason(b linkding.Bookmark, now time.Time, recheck time.Duration) (ProbeReason, time.Time) {
 	if c == nil {
-		return true
+		return ProbeNow, time.Time{}
 	}
 	entry, ok := c.entries[b.ID]
 	if !ok {
-		return true
+		return ProbeNow, time.Time{}
 	}
 	if !entry.Modified.Equal(b.DateModified) {
-		return true
+		return ProbeNow, time.Time{}
 	}
 	if entry.Has {
-		return true
+		return ProbeNow, time.Time{}
 	}
 	if recheck <= 0 {
-		return true
+		return ProbeNow, time.Time{}
 	}
 	if newestDate(b).After(now.Add(-recheck)) {
-		return true
+		return ProbeNow, time.Time{}
 	}
-	return now.Sub(entry.ProbedAt) > recheck
+	if now.Sub(entry.ProbedAt) > recheck {
+		return ProbeDue, entry.ProbedAt
+	}
+	return ProbeSkip, time.Time{}
 }
 
 // Record stores the outcome of one probe. has marks that a completed snapshot

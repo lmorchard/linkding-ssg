@@ -254,6 +254,8 @@ func runBuild(args []string) error {
 		"How long to trust a \"no archived snapshot\" answer before asking again; 0 asks every build (or LINKDING_SNAPSHOT_RECHECK env)")
 	probeCachePath := fs.String("probe-cache", getEnvOrDefault("LINKDING_PROBE_CACHE", ""),
 		"File remembering which bookmarks were already asked for snapshots; empty derives it from the snapshot path, \"off\" disables it (or LINKDING_PROBE_CACHE env)")
+	probeBudget := fs.Int("snapshot-probe-budget", getEnvIntOrDefault("LINKDING_SNAPSHOT_PROBE_BUDGET", 3000),
+		"Re-probe at most this many bookmarks whose cached answer aged out, oldest first; 0 re-probes all of them (or LINKDING_SNAPSHOT_PROBE_BUDGET env)")
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	runIndexer := fs.Bool("index", getEnvBoolOrDefault("LINKDING_AUTO_INDEX", false), "Run Pagefind indexer automatically after build (or LINKDING_AUTO_INDEX env)")
 	skipUnchanged := fs.Bool("skip-unchanged", false, "Skip the build and index when nothing changed since the last complete build")
@@ -319,6 +321,7 @@ func runBuild(args []string) error {
 			Concurrency: *concurrency,
 			ProbeCache:  openProbeCache(*probeCachePath, *input),
 			Recheck:     *snapshotRecheck,
+			ProbeBudget: *probeBudget,
 		})
 		if err != nil {
 			log.Printf("Warning: snapshot sync encountered errors: %v", err)
@@ -511,6 +514,8 @@ func runSync(args []string) error {
 		"How long to trust a \"no archived snapshot\" answer before asking again; 0 asks every build (or LINKDING_SNAPSHOT_RECHECK env)")
 	probeCachePath := fs.String("probe-cache", getEnvOrDefault("LINKDING_PROBE_CACHE", ""),
 		"File remembering which bookmarks were already asked for snapshots; empty derives it from the snapshot path, \"off\" disables it (or LINKDING_PROBE_CACHE env)")
+	probeBudget := fs.Int("snapshot-probe-budget", getEnvIntOrDefault("LINKDING_SNAPSHOT_PROBE_BUDGET", 3000),
+		"Re-probe at most this many bookmarks whose cached answer aged out, oldest first; 0 re-probes all of them (or LINKDING_SNAPSHOT_PROBE_BUDGET env)")
 	fs.Parse(args)
 
 	backupArgs := []string{"--url", *apiURL, "--token", *token, "--output", *dataSnapshot}
@@ -535,6 +540,7 @@ func runSync(args []string) error {
 		fmt.Sprintf("--download-assets=%t", *downloadAssets),
 		"--snapshot-recheck=" + snapshotRecheck.String(),
 		fmt.Sprintf("--probe-cache=%s", *probeCachePath),
+		fmt.Sprintf("--snapshot-probe-budget=%d", *probeBudget),
 	}
 	if *fullBuild {
 		buildArgs = append(buildArgs, "--full-build")
