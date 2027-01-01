@@ -82,7 +82,7 @@ func tagLetterRank(letter string) int {
 	case "#":
 		return 27
 	}
-	return int(letter[0]-'A')
+	return int(letter[0] - 'A')
 }
 
 // sortTagsForDirectory returns the tags in directory order: by section, then

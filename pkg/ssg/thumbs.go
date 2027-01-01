@@ -138,12 +138,11 @@ func (g *Generator) makeThumb(rawURL string) thumbResult {
 	src := filepath.Join(g.opts.OutputDir, srcRel)
 	dst := filepath.Join(g.opts.OutputDir, dstRel)
 
-	if fi, err := os.Stat(dst); err == nil {
-		if cfg, _, err := decodeConfigFile(dst); err == nil {
-			res.Rel, res.W, res.H = dstRel, cfg.Width, cfg.Height
+	if _, err := os.Stat(dst); err == nil {
+		if w, h, ok := g.imageDims(dstRel); ok {
+			res.Rel, res.W, res.H = dstRel, w, h
 			return res
 		}
-		_ = fi
 	}
 
 	srcFile, err := os.Open(src)
