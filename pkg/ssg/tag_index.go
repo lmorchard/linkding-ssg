@@ -2,6 +2,7 @@ package ssg
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -71,6 +72,33 @@ type TagLetterLink struct {
 	Anchor string
 	Path   string
 	Count  int
+}
+
+// tagLetterRank orders sections: A–Z, then digits, then everything else.
+func tagLetterRank(letter string) int {
+	switch letter {
+	case "0-9":
+		return 26
+	case "#":
+		return 27
+	}
+	return int(letter[0]-'A')
+}
+
+// sortTagsForDirectory returns the tags in directory order: by section, then
+// alphabetically. ArchiveIndex sorts tags by bookmark count for its own use,
+// which interleaves letters and would fragment every section.
+func sortTagsForDirectory(tags []*TagBucket) []*TagBucket {
+	sorted := make([]*TagBucket, len(tags))
+	copy(sorted, tags)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		li, lj := tagLetter(sorted[i].Name), tagLetter(sorted[j].Name)
+		if ri, rj := tagLetterRank(li), tagLetterRank(lj); ri != rj {
+			return ri < rj
+		}
+		return strings.ToLower(sorted[i].Name) < strings.ToLower(sorted[j].Name)
+	})
+	return sorted
 }
 
 // groupTagsByLetter splits one page's tags into consecutive letter runs.

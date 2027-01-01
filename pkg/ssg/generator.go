@@ -253,22 +253,24 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	// 6. Render the tag directory. The vocabulary is unbounded, so it is split
 	// across pages; every page carries the letter legend pointing at whichever
 	// page a letter starts on.
-	indexPages := tagIndexPageCount(len(idx.Tags))
-	letters := buildTagLetterLinks(idx.Tags)
-	log.Printf("Rendering tag directory (%d tags across %d pages)...", len(idx.Tags), indexPages)
+	dirTags := sortTagsForDirectory(idx.Tags)
+	indexPages := tagIndexPageCount(len(dirTags))
+	letters := buildTagLetterLinks(dirTags)
+	log.Printf("Rendering tag directory (%d tags across %d pages)...", len(dirTags), indexPages)
 	for page := 1; page <= indexPages; page++ {
 		start := (page - 1) * tagIndexPageSize
 		end := start + tagIndexPageSize
-		if end > len(idx.Tags) {
-			end = len(idx.Tags)
+		if end > len(dirTags) {
+			end = len(dirTags)
 		}
 		var slice []*TagBucket
-		if start < len(idx.Tags) {
-			slice = idx.Tags[start:end]
+		if start < len(dirTags) {
+			slice = dirTags[start:end]
 		}
 		urlPath := tagIndexPath(page)
 		data := map[string]any{
 			"Tags":        slice,
+			"TotalTags":   len(dirTags),
 			"Groups":      groupTagsByLetter(slice),
 			"Letters":     letters,
 			"Page":        page,

@@ -119,3 +119,82 @@ func TestGenerate_TagDirectoryPaginatesWithLetterLegend(t *testing.T) {
 		t.Errorf("page 2 lists %d tags, want %d", got, len(bookmarks)-tagIndexPageSize)
 	}
 }
+
+// ArchiveIndex sorts tags by bookmark count, which interleaves letters. The
+// directory must re-order them: one section per letter, alphabetical within,
+// and no section id repeated on a page.
+func TestGenerate_TagDirectoryGroupsByLetterFromCountOrderedInput(t *testing.T) {
+	out := t.TempDir()
+	gen, err := NewGenerator(GeneratorOptions{
+		OutputDir:   out,
+		PagesDir:    filepath.Join(t.TempDir(), "none"),
+		SiteTitle:   "Test",
+		Concurrency: 2,
+	})
+	if err != nil {
+		t.Fatalf("NewGenerator: %v", err)
+	}
+
+	// Counts interleave the letters: w1, b3, w2, a4, b1, a2.
+	plan := []struct {
+		name  string
+		count int
+	}{
+		{"whiskey", 1}, {"bravo", 3}, {"walnut", 2}, {"apple", 4}, {"butter", 1}, {"avocado", 2},
+	}
+	var bookmarks []linkding.Bookmark
+	id := int64(0)
+	for _, p := range plan {
+		for range p.count {
+			id++
+			bookmarks = append(bookmarks, linkding.Bookmark{
+				ID:        id,
+				URL:       fmt.Sprintf("https://example.com/%d", id),
+				Title:     p.name,
+				TagNames:  []string{p.name},
+				DateAdded: time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
+			})
+		}
+	}
+
+	if _, err := gen.Generate(bookmarks, Build{Prune: true}); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+
+	page, err := os.ReadFile(filepath.Join(out, "tags", "index.html"))
+	if err != nil {
+		t.Fatalf("reading tags/index.html: %v", err)
+	}
+	html := string(page)
+
+	if got := strings.Count(html, `id="letter-a"`); got != 1 {
+		t.Errorf("letter-a section appears %d times, want 1", got)
+	}
+	if got := strings.Count(html, `id="letter-b"`); got != 1 {
+		t.Errorf("letter-b section appears %d times, want 1", got)
+	}
+
+	// Order: A group before B group before W group, alphabetical inside A.
+	ia := strings.Index(html, `id="letter-a"`)
+	ib := strings.Index(html, `id="letter-b"`)
+	iw := strings.Index(html, `id="letter-w"`)
+	if !(ia >= 0 && ia < ib && ib < iw) {
+		t.Errorf("sections out of order: a=%d b=%d w=%d", ia, ib, iw)
+	}
+	if ai, wi := strings.Index(html, "#apple"), strings.Index(html, "#avocado"); ai < 0 || wi < 0 || ai > wi {
+		t.Errorf("A section is not alphabetical: apple=%d avocado=%d", ai, wi)
+	}
+
+	// One legend entry per letter, with the real counts.
+	if got := strings.Count(html, `class="tag-legend-link"`); got != 3 {
+		t.Errorf("legend has %d entries, want 3 (A, B, W)", got)
+	}
+	if !strings.Contains(html, `<span>A</span>`) || !strings.Contains(html, `<span class="count">2</span>`) {
+		t.Error("legend lost the letter counts")
+	}
+
+	// The header must report the collection, not the page.
+	if !strings.Contains(html, "6 tags found") {
+		t.Error("header does not report the total tag count")
+	}
+}
