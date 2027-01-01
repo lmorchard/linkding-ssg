@@ -365,6 +365,55 @@ a:focus-visible {
   margin-top: 1.5rem;
 }
 
+/* Tag directory: a letter legend plus one section per letter. */
+.tag-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--theme-border);
+}
+
+.tag-legend-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--theme-border);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  text-decoration: none;
+  color: var(--theme-text-muted);
+}
+
+.tag-legend-link:hover,
+.tag-legend-link:focus-visible {
+  border-color: var(--theme-accent);
+  color: var(--theme-accent);
+}
+
+.tag-legend-link .count {
+  font-size: 0.7rem;
+  color: var(--theme-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tag-group {
+  /* A legend jump lands the heading below the header instead of under it. */
+  scroll-margin-top: 1.5rem;
+}
+
+.tag-group-heading {
+  margin: 2rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--theme-text-muted);
+}
+
 .tag-pill {
   border: 1px solid var(--theme-border);
   background: var(--theme-card-bg);

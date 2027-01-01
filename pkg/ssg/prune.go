@@ -83,6 +83,27 @@ func (g *Generator) pruneStale(sel Selection) (int, error) {
 		pruned++
 	}
 
+	// The tag directory paginates outside tags/ so no tag name can claim it;
+	// a shrinking vocabulary leaves later pages behind.
+	indexPages := tagIndexPageCount(len(sel.Tags))
+	indexPageDirs, err := subdirectories(filepath.Join(g.opts.OutputDir, "tags-index", "page"))
+	if err != nil {
+		return pruned, err
+	}
+	for _, dir := range indexPageDirs {
+		n, err := strconv.Atoi(dir)
+		if err == nil && n >= 2 && n <= indexPages {
+			continue
+		}
+		rel := filepath.Join("tags-index", "page", dir)
+		if err := os.RemoveAll(filepath.Join(g.opts.OutputDir, rel)); err != nil {
+			return pruned, fmt.Errorf("removing %s: %w", rel, err)
+		}
+		pruned++
+	}
+	removeIfEmpty(filepath.Join(g.opts.OutputDir, "tags-index", "page"))
+	removeIfEmpty(filepath.Join(g.opts.OutputDir, "tags-index"))
+
 	keepMonths := make(map[string]bool, len(sel.Months))
 	for _, m := range sel.Months {
 		keepMonths[filepath.Join("archive", fmt.Sprintf("%04d", m.Year), fmt.Sprintf("%02d", int(m.Month)))] = true

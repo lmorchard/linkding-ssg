@@ -1,17 +1,43 @@
-{{define "title"}}{{siteTitle}} - Tags{{end}}
+{{define "title"}}{{if .MetaTitle}}{{.MetaTitle}}{{else}}{{siteTitle}} - Tags{{end}}{{end}}
 
 {{define "content"}}
 <div class="intro-banner">
   <h1>Tags</h1>
-  <p>{{len .Tags}} tags found across your collection.</p>
+  <p>{{len .Tags}} tags found across your collection{{if gt .TotalPages 1}}, page {{.Page}} of {{.TotalPages}}{{end}}.</p>
 </div>
 
-<div class="tag-cloud">
-  {{range .Tags}}
-  <a href="{{tagURL .Name}}" class="tag-pill">
-    <span>#{{.Name}}</span>
-    <span class="count">{{len .Bookmarks}}</span>
+<nav class="tag-legend" aria-label="Jump to a letter">
+  {{range .Letters}}
+  <a href="{{relURL .Path}}#{{.Anchor}}" class="tag-legend-link">
+    <span>{{.Letter}}</span>
+    <span class="count">{{.Count}}</span>
   </a>
   {{end}}
-</div>
+</nav>
+
+{{range .Groups}}
+<section class="tag-group" id="{{.Anchor}}">
+  <h2 class="tag-group-heading">{{.Letter}}</h2>
+  <div class="tag-cloud">
+    {{range .Tags}}
+    <a href="{{tagURL .Name}}" class="tag-pill">
+      <span>#{{.Name}}</span>
+      <span class="count">{{len .Bookmarks}}</span>
+    </a>
+    {{end}}
+  </div>
+</section>
+{{end}}
+
+{{template "pagination" .}}
+{{end}}
+
+{{define "pagination"}}
+{{if gt .TotalPages 1}}
+<nav class="pagination">
+  {{if .PrevPath}}<a href="{{relURL .PrevPath}}">&larr; Previous</a>{{end}}
+  <span>Page {{.Page}} of {{.TotalPages}}</span>
+  {{if .NextPath}}<a href="{{relURL .NextPath}}">Next &rarr;</a>{{end}}
+</nav>
+{{end}}
 {{end}}
