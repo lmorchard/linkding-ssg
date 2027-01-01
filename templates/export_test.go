@@ -52,7 +52,7 @@ func TestLoadTemplates_Override(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	set, err := LoadTemplates(tmplDir, "", "", "My Site", nil, nil, nil)
+	set, err := LoadTemplates(tmplDir, "", "", "My Site", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("LoadTemplates failed: %v", err)
 	}
