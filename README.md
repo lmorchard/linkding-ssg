@@ -134,6 +134,14 @@ every build, which covers archiving straight after saving a link. To force a
 full recheck — after queuing a batch of archives, say — run with
 `--snapshot-recheck=0`; `--probe-cache off` disables the cache entirely.
 
+Preview images need `width`/`height` so text below them does not shift as they
+load, and thumbnails need theirs too. Reading an image header costs little per
+file but adds up across tens of thousands of previews, so decoded sizes are
+remembered in `data/.asset-dim-cache.json` and reused while the file's size and
+modification time stay the same. A changed asset is measured again; a damaged
+cache costs one build of decoding, never a wrong page. `--dim-cache off`
+disables it.
+
 If you ejected templates earlier, the link appears
 only after refreshing `data/templates/bookmark_card.html` and
 `data/templates/bookmark.html` from a fresh `eject`.
@@ -276,6 +284,7 @@ Every CLI option can be configured via flags, environment variables, or a `.env`
 | `--snapshot-recheck` | `LINKDING_SNAPSHOT_RECHECK` | `24h` | How long the probe cache trusts a "no snapshot" answer; `0` asks every build (`build`, `sync`) |
 | `--probe-cache` | `LINKDING_PROBE_CACHE` | `""` | Probe cache file; empty derives it from the snapshot path, `off` disables it (`build`, `sync`) |
 | `--snapshot-probe-budget` | `LINKDING_SNAPSHOT_PROBE_BUDGET` | `3000` | Aged-out answers to re-probe per build, oldest first; `0` re-probes all (`build`, `sync`) |
+| `--dim-cache` | `LINKDING_DIM_CACHE` | `""` | Image size cache file; empty derives it from the snapshot path, `off` disables it (`build`, `sync`) |
 | `--concurrency` | `LINKDING_CONCURRENCY` | System CPU count | Number of parallel worker goroutines |
 | `--pagefind-path` | `LINKDING_PAGEFIND_PATH` | Embedded standalone binary | Path to pagefind executable |
 | `--index` | `LINKDING_AUTO_INDEX` | `false` | Run Pagefind indexer after build |

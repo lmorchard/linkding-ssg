@@ -256,6 +256,8 @@ func runBuild(args []string) error {
 		"File remembering which bookmarks were already asked for snapshots; empty derives it from the snapshot path, \"off\" disables it (or LINKDING_PROBE_CACHE env)")
 	probeBudget := fs.Int("snapshot-probe-budget", getEnvIntOrDefault("LINKDING_SNAPSHOT_PROBE_BUDGET", 3000),
 		"Re-probe at most this many bookmarks whose cached answer aged out, oldest first; 0 re-probes all of them (or LINKDING_SNAPSHOT_PROBE_BUDGET env)")
+	dimCachePath := fs.String("dim-cache", getEnvOrDefault("LINKDING_DIM_CACHE", ""),
+		"File remembering preview and thumbnail sizes; empty derives it from the snapshot path, \"off\" disables it (or LINKDING_DIM_CACHE env)")
 	pagefindPath := fs.String("pagefind-path", getEnvOrDefault("LINKDING_PAGEFIND_PATH", ""), "Path to pagefind executable (or LINKDING_PAGEFIND_PATH env)")
 	runIndexer := fs.Bool("index", getEnvBoolOrDefault("LINKDING_AUTO_INDEX", false), "Run Pagefind indexer automatically after build (or LINKDING_AUTO_INDEX env)")
 	skipUnchanged := fs.Bool("skip-unchanged", false, "Skip the build and index when nothing changed since the last complete build")
@@ -302,6 +304,7 @@ func runBuild(args []string) error {
 		Concurrency:  *concurrency,
 		AssetDirs:    parseCommaDirs(*assetDirsStr),
 		ApiToken:     *token,
+		DimCache:     openDimCache(*dimCachePath, *input),
 	})
 	if err != nil {
 		return fmt.Errorf("initializing generator: %w", err)
@@ -382,6 +385,9 @@ func runBuild(args []string) error {
 	}
 	log.Printf("Static HTML site generation complete: %d permalinks, %d month pages and %d tag pages rendered.",
 		rendered.Permalinks, rendered.Months, rendered.Tags)
+	if err := openDimCacheSave(generator); err != nil {
+		log.Printf("Warning: %v", err)
+	}
 
 	if *runIndexer {
 		if err := indexSearch(generator, bookmarks, plan, *outputDir, *pagefindPath); err != nil {
@@ -516,6 +522,8 @@ func runSync(args []string) error {
 		"File remembering which bookmarks were already asked for snapshots; empty derives it from the snapshot path, \"off\" disables it (or LINKDING_PROBE_CACHE env)")
 	probeBudget := fs.Int("snapshot-probe-budget", getEnvIntOrDefault("LINKDING_SNAPSHOT_PROBE_BUDGET", 3000),
 		"Re-probe at most this many bookmarks whose cached answer aged out, oldest first; 0 re-probes all of them (or LINKDING_SNAPSHOT_PROBE_BUDGET env)")
+	dimCachePath := fs.String("dim-cache", getEnvOrDefault("LINKDING_DIM_CACHE", ""),
+		"File remembering preview and thumbnail sizes; empty derives it from the snapshot path, \"off\" disables it (or LINKDING_DIM_CACHE env)")
 	fs.Parse(args)
 
 	backupArgs := []string{"--url", *apiURL, "--token", *token, "--output", *dataSnapshot}
@@ -541,6 +549,7 @@ func runSync(args []string) error {
 		"--snapshot-recheck=" + snapshotRecheck.String(),
 		fmt.Sprintf("--probe-cache=%s", *probeCachePath),
 		fmt.Sprintf("--snapshot-probe-budget=%d", *probeBudget),
+		fmt.Sprintf("--dim-cache=%s", *dimCachePath),
 	}
 	if *fullBuild {
 		buildArgs = append(buildArgs, "--full-build")
@@ -599,6 +608,27 @@ func openProbeCache(path, snapshotPath string) *ssg.ProbeCache {
 		return nil
 	}
 	return cache
+}
+
+// openDimCache loads the cache of image sizes so rendering does not decode the
+// header of every preview on every build. An unreadable file costs one build
+// of decoding, never wrong output, so it is not an error.
+func openDimCache(path, snapshotPath string) *ssg.DimCache {
+	if path == "off" {
+		return nil
+	}
+	if path == "" {
+		path = filepath.Join(filepath.Dir(snapshotPath), ".asset-dim-cache.json")
+	}
+	return ssg.LoadDimCache(path)
+}
+
+// openDimCacheSave persists the sizes this build decoded, for the next one.
+func openDimCacheSave(g *ssg.Generator) error {
+	if err := g.SaveDimCache(); err != nil {
+		return fmt.Errorf("saving image size cache: %w", err)
+	}
+	return nil
 }
 
 func parseCommaDirs(s string) []string {

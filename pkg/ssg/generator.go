@@ -38,6 +38,10 @@ type GeneratorOptions struct {
 	PagesDir     string   // optional markdown custom pages directory (default: data/pages)
 	AssetDirs    []string // optional local directories containing favicons and previews to sync
 	ApiToken     string   // optional Linkding API token for downloading remote assets
+
+	// DimCache remembers image sizes between builds. Without it every build
+	// re-reads the header of every preview it renders.
+	DimCache *DimCache
 }
 type Generator struct {
 	opts      GeneratorOptions
