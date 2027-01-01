@@ -52,6 +52,9 @@ type Generator struct {
 
 	// dims memoises preview image sizes; rendering runs on many goroutines.
 	dims sync.Map
+
+	// thumbs memoises generated preview thumbnails, filled before rendering.
+	thumbs sync.Map
 }
 
 // NewGenerator initializes a new Generator.
@@ -113,7 +116,7 @@ func NewGenerator(opts GeneratorOptions) (*Generator, error) {
 		snapshots: make(map[int64]string),
 	}
 
-	tmplSet, err := templates.LoadTemplates(opts.TemplatesDir, opts.BaseURL, opts.SiteURL, opts.SiteTitle, navPages, g.snapshotPath, g.previewDims)
+	tmplSet, err := templates.LoadTemplates(opts.TemplatesDir, opts.BaseURL, opts.SiteURL, opts.SiteTitle, navPages, g.snapshotPath, g.previewDims, g.previewThumb)
 	if err != nil {
 		return nil, fmt.Errorf("loading templates: %w", err)
 	}
@@ -183,6 +186,9 @@ func (g *Generator) Generate(bookmarks []linkding.Bookmark, b Build) (Rendered, 
 	}
 	if err := g.writeFavicon(); err != nil {
 		return Rendered{}, fmt.Errorf("writing favicon.ico: %w", err)
+	}
+	if err := g.syncThumbs(bookmarks); err != nil {
+		return Rendered{}, fmt.Errorf("generating thumbnails: %w", err)
 	}
 
 	// 2. Build indexed data structures

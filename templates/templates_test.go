@@ -60,7 +60,7 @@ func TestRenderNotesMarkdown(t *testing.T) {
 }
 
 func TestBookmarkTemplates_RenderNotes(t *testing.T) {
-	set, err := LoadTemplates("", "", "", "Test Site", nil, nil, nil)
+	set, err := LoadTemplates("", "", "", "Test Site", nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("LoadTemplates failed: %v", err)
 	}

@@ -62,7 +62,7 @@ type NavPage struct {
 	Path  string
 }
 
-func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func(int64) string, assetDims func(string) (int, int, bool)) template.FuncMap {
+func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func(int64) string, assetDims func(string) (int, int, bool), assetThumb func(string) (string, int, int, bool)) template.FuncMap {
 	if siteTitle == "" {
 		siteTitle = "Bookmarks"
 	}
@@ -73,6 +73,19 @@ func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func
 			return "/" + target
 		}
 		return cleanBase + "/" + target
+	}
+	assetURL := func(rawURL string) string {
+		if rawURL == "" {
+			return ""
+		}
+		u, err := url.Parse(rawURL)
+		fn := filepath.Base(rawURL)
+		if err == nil {
+			fn = filepath.Base(u.Path)
+		}
+		hash := sha256.Sum256([]byte(fn))
+		prefix := hex.EncodeToString(hash[:1])
+		return relURL(fmt.Sprintf("static/assets/%s/%s", prefix, fn))
 	}
 	return template.FuncMap{
 		"designCSS": func() template.CSS {
@@ -129,19 +142,33 @@ func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func
 			}
 			return template.HTMLAttr(fmt.Sprintf(` width="%d" height="%d"`, w, h))
 		},
-		"assetURL": func(rawURL string) string {
-			if rawURL == "" {
+		// A generated 320-pixel thumbnail when the build made one, else the
+		// cached original. Cards render previews at a fraction of the stored
+		// width, so the original wastes several times its bytes.
+		"thumbURL": func(rawURL string) string {
+			if assetThumb != nil {
+				if rel, _, _, ok := assetThumb(rawURL); ok {
+					return relURL(rel)
+				}
+			}
+			return assetURL(rawURL)
+		},
+		"thumbDims": func(rawURL string) template.HTMLAttr {
+			if assetThumb != nil {
+				if _, w, h, ok := assetThumb(rawURL); ok {
+					return template.HTMLAttr(fmt.Sprintf(` width="%d" height="%d"`, w, h))
+				}
+			}
+			if assetDims == nil {
 				return ""
 			}
-			u, err := url.Parse(rawURL)
-			fn := filepath.Base(rawURL)
-			if err == nil {
-				fn = filepath.Base(u.Path)
+			w, h, ok := assetDims(rawURL)
+			if !ok {
+				return ""
 			}
-			hash := sha256.Sum256([]byte(fn))
-			prefix := hex.EncodeToString(hash[:1])
-			return relURL(fmt.Sprintf("static/assets/%s/%s", prefix, fn))
+			return template.HTMLAttr(fmt.Sprintf(` width="%d" height="%d"`, w, h))
 		},
+		"assetURL": assetURL,
 		"tagURL": func(tag string) string {
 			safe := strings.ReplaceAll(tag, "/", "_")
 			safe = strings.ReplaceAll(safe, "\\", "_")
@@ -211,7 +238,7 @@ func funcMap(baseURL string, siteURL string, siteTitle string, snapshotPath func
 // LoadTemplates loads templates from overrideDir if provided/existing, or embedded FS.
 // snapshotPath resolves a bookmark ID to the site-relative path of its downloaded
 // archived snapshot, or "" when there is none; templates reach it as snapshotURL.
-func LoadTemplates(overrideDir string, baseURL string, siteURL string, siteTitle string, pages []NavPage, snapshotPath func(int64) string, assetDims func(string) (int, int, bool)) (*TemplateSet, error) {
+func LoadTemplates(overrideDir string, baseURL string, siteURL string, siteTitle string, pages []NavPage, snapshotPath func(int64) string, assetDims func(string) (int, int, bool), assetThumb func(string) (string, int, int, bool)) (*TemplateSet, error) {
 	useDisk := false
 	if overrideDir != "" {
 		if stat, err := os.Stat(overrideDir); err == nil && stat.IsDir() {
@@ -231,7 +258,7 @@ func LoadTemplates(overrideDir string, baseURL string, siteURL string, siteTitle
 	}
 
 	parseOne := func(name string, files ...string) (*template.Template, error) {
-		funcs := funcMap(baseURL, siteURL, siteTitle, snapshotPath, assetDims)
+		funcs := funcMap(baseURL, siteURL, siteTitle, snapshotPath, assetDims, assetThumb)
 		funcs["sitePages"] = func() []NavPage {
 			return pages
 		}

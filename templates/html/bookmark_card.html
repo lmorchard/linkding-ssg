@@ -4,7 +4,7 @@
     {{if .PreviewImageURL}}
     <div class="bookmark-thumbnail">
       <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">
-        <img src="{{assetURL .PreviewImageURL}}" alt="" loading="lazy"{{imageDims .PreviewImageURL}}>
+        <img src="{{thumbURL .PreviewImageURL}}" alt="" loading="lazy"{{thumbDims .PreviewImageURL}}>
       </a>
     </div>
     {{end}}
